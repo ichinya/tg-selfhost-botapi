@@ -122,7 +122,7 @@ jobs:
       - name: Build exact candidates
         run: |
           export APK_REFRESH_ID=v1-2000-01-01-g0
-          docker build --build-arg APK_REFRESH_ID="$APK_REFRESH_ID" --build-arg BUILD_JOBS=1 -t botapi-candidate:check .
+          docker build --build-arg APK_REFRESH_ID="$APK_REFRESH_ID" --build-arg BUILD_JOBS=2 -t botapi-candidate:check .
           docker build -f Dockerfile.downloads -t downloads-candidate:check .
       - name: Smoke-test profiles with the downloads candidate
         run: python3 tools/check_deployment_profiles.py --downloads-image downloads-candidate:check

@@ -190,7 +190,7 @@ jobs:
             APK_REFRESH_ID=${{ steps.inputs.outputs.apk_refresh_id }}
             BOT_API_VERSION=${{ steps.inputs.outputs.bot_api_version }}
             WRAPPER_REVISION=${{ github.sha }}
-            BUILD_JOBS=1
+            BUILD_JOBS=2
       - name: Load existing immutable candidate
         if: steps.existing.outputs.exists == 'true' && github.event_name != 'pull_request'
         env:
@@ -297,7 +297,7 @@ jobs:
         run: python3 tools/check_release_restore.py --image botapi-candidate:check --gateway-image "$GATEWAY_IMAGE"
       - name: Qualify patched production sender
         run: |
-          docker buildx build --load --target sender-test --build-arg BOT_API_REVISION="${{ steps.inputs.outputs.bot_api_revision }}" --build-arg ALPINE_IMAGE="${{ steps.inputs.outputs.alpine_image }}" --build-arg APK_REFRESH_ID="${{ steps.inputs.outputs.apk_refresh_id }}" --build-arg BUILD_JOBS=1 -t sender-candidate:check .
+          docker buildx build --load --target sender-test --build-arg BOT_API_REVISION="${{ steps.inputs.outputs.bot_api_revision }}" --build-arg ALPINE_IMAGE="${{ steps.inputs.outputs.alpine_image }}" --build-arg APK_REFRESH_ID="${{ steps.inputs.outputs.apk_refresh_id }}" --build-arg BUILD_JOBS=2 -t sender-candidate:check .
           docker run --rm --network none sender-candidate:check
       - name: Save qualified images for publication
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
