@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {createClient} from '../assets/js/migration-client.mjs';
+import {boot, createClient} from '../assets/js/migration-client.mjs';
 
 const digest = 'a'.repeat(64);
 const location = {protocol: 'http:', hostname: '127.0.0.1'};
@@ -25,7 +25,7 @@ function fixture() {
   };
   const client = createClient({fetcher, render: value => renders.push(value),
     storage: {setItem: (k,v) => stored.set(k,v), getItem: k => stored.get(k)}});
-  return {client, calls, renders, stored, effects: () => effects};
+  return {client, fetcher, calls, renders, stored, effects: () => effects};
 }
 
 test('Pages/file origins never fetch, and loopback still requires a valid handshake', async () => {
@@ -78,4 +78,60 @@ test('HTML keeps one allowlisted module and client renders as text, without dire
   assert(!/buildCommands|executeInBrowser|\/bot\$|getMe|deleteWebhook|logOut|setWebhook/.test(client));
   assert.match(client, /textContent/);
   assert(!html.startsWith('---'));
+});
+
+test('typing signed receipts and confirmation applies a sealed polling plan, edits require review', async () => {
+  const html = fs.readFileSync(new URL('./migration_executor.html', import.meta.url), 'utf8');
+  const controls = new Map([...html.matchAll(/ id="([^"]+)"/g)].map(([, id]) => [id, {
+    value: '', checked: false, listeners: new Map(),
+    addEventListener(event, handler) { this.listeners.set(event, handler); }
+  }]));
+  const fieldset = html.match(/<fieldset id="plan-inputs">([\s\S]*?)<\/fieldset>/)[1];
+  const field = id => controls.get(id);
+  const event = async (id, name) => field(id).listeners.get(name)?.({target: field(id)});
+  async function input(id, value) {
+    field(id).value = value;
+    if (fieldset.includes('id="' + id + '"')) await event('plan-inputs', 'input');
+    await event('runtime-form', 'input');
+  }
+  const f = fixture();
+  await boot({getElementById: field}, location, {fetcher: f.fetcher, storage: {}});
+  await event('login', 'click');
+  await input('action', 'polling');
+  await event('action', 'change');
+  await input('direction', 'webhook_only');
+  await input('webhook', 'https://previous.example/hook');
+  field('drop').checked = true;
+  await event('plan', 'click');
+  await input('quiescence', '{"fixture":"stopped"}');
+  await input('confirm-digest', digest);
+  await event('apply', 'click');
+  const bodies = route => f.calls.filter(([url]) => url === route).map(([, options]) => JSON.parse(options.body));
+  const [plan] = bodies('/api/plan');
+  const [applied] = bodies('/api/apply');
+  assert.equal(applied.operation_id, plan.operation_id);
+  assert.equal(applied.digest, digest);
+  assert.deepEqual(applied.quiescence, {fixture: 'stopped'});
+  assert.deepEqual(applied.runtime.profile, {mode: 'polling'});
+  assert.equal(applied.runtime.drop, true);
+
+  await input('action', 'set');
+  await event('action', 'change');
+  assert.equal(field('scope').value, 'url_only');
+  assert.equal(field('polling-scope').disabled, true);
+  assert.equal(field('confirm-digest').value, '');
+  await input('confirm-digest', digest);
+  await event('apply', 'click');
+  assert.equal(bodies('/api/apply').length, 1);
+  assert.match(field('notice').textContent, /new sealed plan/);
+
+  await input('action', 'preserve');
+  await event('action', 'change');
+  assert.equal(field('polling-scope').disabled, false);
+  await input('scope', 'polling');
+  await event('scope', 'change');
+  await event('plan', 'click');
+  const replacement = bodies('/api/plan').at(-1);
+  assert.deepEqual(replacement.runtime.profile, {mode: 'polling'});
+  assert.deepEqual(replacement.previous_plan, {operation_id: plan.operation_id, digest});
 });

@@ -178,7 +178,11 @@ def view(j,s):
         results['migration_outcome']='unknown'
     elif detach and steps[detach]=='confirmed' and results['migration_outcome']!='confirmed':
         results['migration_outcome']='partial'
-    aggregate='blocked' if 'unknown' in steps.values() else 'confirmed' if results['migration_outcome']=='confirmed' else 'partial' if detach and steps[detach]=='confirmed' else 'pending'
+    elif results['webhook_configuration'] == 'failed' and results['migration_outcome'] == 'confirmed':
+        results['migration_outcome'] = 'partial'  # Older journals could retain a stale confirmed outcome.
+    aggregate = results['migration_outcome'] if results['migration_outcome'] in ('confirmed', 'partial') else 'pending'
+    if 'unknown' in steps.values():
+        aggregate = 'blocked'
     if 'superseded' in s['checkpoints'] or results['service_readiness']=='blocked':
         aggregate='blocked'
     return dict(operation_id=s['plan']['operation_id'],digest=s['digest'],steps=steps,
@@ -307,17 +311,20 @@ def main(argv=None):
         r.plan(args.operation,j.key)
         client=Client(fixture=r.fixture)
         evidence=args.evidence_file or env.get('MIGRATION_EVIDENCE_FILE')
-        if args.docker_container:
-            if evidence or not args.expected_image_id:
-                raise ValueError('managed target requires one expected image ID')
-            provider=DockerEvidence(args.docker_container,r.target,args.expected_image_id,j.key)
-        elif evidence:
-            provider=lambda:private_json(evidence)
-        elif r.direction=='local_to_cloud' and normalize_endpoint(r.target)=='https://api.telegram.org' and not r.fixture:
-            provider=None
+        if r.direction=='local_to_cloud' and not r.fixture and normalize_endpoint(r.target)=='https://api.telegram.org':
+            if args.docker_container:
+                raise ValueError('official cloud target cannot be a managed container')
+            readiness=CloudReadiness(client,j.key)
         else:
-            raise ValueError('deployment evidence required')
-        readiness=CloudReadiness(client,j.key) if provider is None else Readiness(client,provider,j.key,state_root=store.root)
+            if args.docker_container:
+                if evidence or not args.expected_image_id:
+                    raise ValueError('managed target requires one expected image ID')
+                provider=DockerEvidence(args.docker_container,r.target,args.expected_image_id,j.key)
+            elif evidence:
+                provider=lambda:private_json(evidence)
+            else:
+                raise ValueError('deployment evidence required')
+            readiness=Readiness(client,provider,j.key,state_root=store.root)
         e=Engine(j,client,readiness,r,verifier=verifier)
         with j.lock(r.bot_id):
             if args.command=='plan':

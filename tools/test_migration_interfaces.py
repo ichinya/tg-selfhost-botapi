@@ -65,6 +65,38 @@ class InterfaceTests(unittest.TestCase):
             self.assertEqual(main(['status','--operation','offline']),0)
             client.assert_not_called()
 
+    def test_helper_replans_only_an_untouched_reviewed_operation(self):
+        bot = Bot('source')
+        self.addCleanup(bot.close)
+        store = Authority()
+        evidence = deployment(bot.endpoint)
+        app = Application(dict(state_dir='unused', allowed_endpoints=[bot.endpoint],
+                               evidence_file='fixture', trust_file=None, fixture=True))
+        self.addCleanup(app.close)
+        @contextlib.contextmanager
+        def context(**kwargs):
+            yield Journal(store), evidence
+        app.context = context
+        runtime = dict(source=bot.endpoint, target=bot.endpoint, token=TOKEN, profile={'mode': 'polling'},
+                       action='polling', direction='webhook_only')
+        def plan(name, previous=None):
+            return app.plan(dict(operation_id=name, runtime=runtime, quiescence='fixture', previous_plan=previous))
+        with patch('migration_helper.private_json', return_value=evidence):
+            old = plan('original')
+            locator = dict(operation_id='original', digest=old['digest'])
+            with self.assertRaisesRegex(ValueError, 'digest mismatch'):
+                plan('bad', {**locator, 'digest': '0'*64})
+            runtime['drop'] = True
+            replacement = plan('revised', locator)
+            self.assertTrue(replacement['plan']['drop'])
+            self.assertIn('superseded', Journal(store).load('original')['checkpoints'])
+            journal = Journal(store)
+            with journal.lock('123'):
+                state = journal.load('revised')
+                journal.intent(state, 'target_configure')
+            with self.assertRaisesRegex(StateError, 'untouched'):
+                plan('too-late', dict(operation_id='revised', digest=replacement['digest']))
+
     def test_plan_parity_core_cli_helper_and_export_all_directions(self):
         for direction in ('cloud_to_local','local_to_local','local_to_cloud','webhook_only'):
             with self.subTest(direction=direction):

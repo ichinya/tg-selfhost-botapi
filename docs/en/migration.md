@@ -29,7 +29,10 @@ Planning reserves the operation and checks token-free infrastructure readiness. 
 ```sh
 python3 tools/migration_cli.py apply --operation example --confirm-digest "$REVIEWED_DIGEST" --quiescence-file /private/quiescence.json
 python3 tools/migration_cli.py status --operation example
-python3 tools/migration_cli.py resume --operation example --quiescence-file /private/quiescence.json --endpoint-change-file /private/endpoint.json --application-start-file /private/start.json
+# With the application stopped, switch its endpoint and collect endpoint.json.
+python3 tools/migration_cli.py resume --operation example --endpoint-change-file /private/endpoint.json
+# After that checkpoint, start the application and collect start.json.
+python3 tools/migration_cli.py resume --operation example --application-start-file /private/start.json
 ```
 
 Endpoint/start receipts are collected after the relevant checkpoints, never pre-signed. For local-to-local also supply `--state-transfer-file` after confirmed close and stopped transfer. For changed inputs make a new plan; only untouched plans may be explicitly superseded. Status/export are offline saved-state operations; `status --refresh` is an explicit phase-aware network observation.
@@ -46,6 +49,8 @@ Endpoint/start receipts are collected after the relevant checkpoints, never pre-
 Set `--direction` explicitly. local_to_cloud requires `--target-local-mode false --queue-limitation-ack`; cooldown must be independently verified. close/logOut can be refused by upstream timing rules. A per-bot state transfer is different from media mapping; do not copy shared binlogs into another active server. Preserve both safe file contracts described in [configuration](configuration.html).
 
 Actions are preserve, set and polling. Empty URL never selects polling. set requires a URL; polling configures target deleteWebhook and verifies empty URL. Drop defaults false; source delete always uses false. Explicit drop belongs only to target_configure and cannot be retried blindly after UNKNOWN. Full and URL-only profiles have different guarantees.
+
+The token-free probe checks the TLS response from the official API root. It accepts its redirect to the Telegram Bot documentation without following it. Local servers must return the Bot API JSON 404.
 
 ## Helper
 

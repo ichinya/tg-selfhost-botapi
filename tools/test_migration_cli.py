@@ -26,6 +26,10 @@ class CliTests(unittest.TestCase):
              mock.patch('migration_cli.view', return_value={}), contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(main(['plan', '--operation', 'op']), 0)
             readiness.assert_called_once()
+            readiness.reset_mock()
+            with mock.patch('migration_cli.private_json', return_value={'local_forbidden_roots': []}):
+                self.assertEqual(main(['plan', '--operation', 'op', '--evidence-file', 'source.json']), 0)
+                readiness.assert_called_once()
 
     def test_legacy_does_not_inject_dotenv_or_guess_a_source(self):
         with mock.patch('migration_cli.main', return_value=4) as delegated, \

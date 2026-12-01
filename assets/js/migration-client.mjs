@@ -99,11 +99,35 @@ export async function boot(document, location, dependencies = {}) {
     render: state => { $('result').textContent = JSON.stringify(state, null, 2); }});
   const message = text => { $('notice').textContent = text; };
   const json = id => $(id).value.trim() ? JSON.parse($(id).value) : undefined;
+  function updateProfileFields() {
+    const action = $('action').value;
+    $('polling-scope').disabled = action !== 'preserve';
+    if (action === 'polling') $('scope').value = 'polling';
+    else if (action !== 'preserve' && $('scope').value === 'polling') $('scope').value = 'url_only';
+    const scope = $('scope').value;
+    $('scope').disabled = action === 'polling';
+    $('webhook').disabled = scope === 'polling';
+    $('profile').disabled = scope !== 'full';
+    $('ack-scope').disabled = scope !== 'url_only';
+  }
+  $('action').addEventListener('change', updateProfileFields);
+  $('scope').addEventListener('change', updateProfileFields);
+  updateProfileFields();
   const runtime = () => {
     const action = $('action').value;
     if (!action) throw Error('Choose an explicit delivery action / Выберите действие');
-    const profile = action === 'polling' || $('scope').value === 'polling' ? {mode: 'polling'} :
-      {mode: $('scope').value, url: $('webhook').value, ...(json('profile') || {})};
+    const scope = action === 'polling' ? 'polling' : $('scope').value;
+    let profile = {mode: scope};
+    if (scope === 'full') {
+      const fields = json('profile') || {};
+      const url = $('webhook').value;
+      if ((fields.mode !== undefined && fields.mode !== scope) || (url && fields.url !== undefined && fields.url !== url)) {
+        throw Error('Conflicting webhook profile fields / Проверьте поля профиля');
+      }
+      profile = {...fields, mode: scope, url: url || fields.url};
+    } else if (scope === 'url_only') {
+      profile.url = $('webhook').value;
+    }
     return {source: $('source').value, target: $('target').value, token: $('token').value, profile,
       action, drop: $('drop').checked, direction: $('direction').value, local_mode: $('local-mode').value === 'true',
       queue_ack: $('queue-ack').checked, cloud_not_before: $('cooldown').value ? Number($('cooldown').value) : null};
@@ -117,7 +141,12 @@ export async function boot(document, location, dependencies = {}) {
     finally { busy = false; }
   };
   $('runtime-form').addEventListener('submit', event => event.preventDefault());
-  $('runtime-form').addEventListener('input', () => { draftChanged = true; client.invalidate(); message('Draft changed; create a new plan before apply. / Изменены входы: нужен новый план.'); });
+  $('plan-inputs').addEventListener('input', () => {
+    draftChanged = true;
+    $('confirm-digest').value = '';
+    client.invalidate();
+    if (client.active) message('Plan again to replace an unstarted plan. / Создайте новый план взамен неначатого.');
+  });
   $('login').addEventListener('click', guarded(async () => {
     await client.login($('session-code').value);
     $('session-code').value = '';
@@ -126,7 +155,9 @@ export async function boot(document, location, dependencies = {}) {
     message('Session ready / Сессия готова');
   }));
   $('plan').addEventListener('click', guarded(async () => {
-    const result = await client.plan(runtime(), {ack_url_only: $('ack-scope').checked, quiescence: json('quiescence')});
+    const options = {ack_url_only: $('ack-scope').checked, quiescence: json('quiescence')};
+    if (draftChanged && client.active) options.previous_plan = client.active;
+    const result = await client.plan(runtime(), options);
     if (result) draftChanged = false;
   }));
   for (const action of ['apply', 'resume', 'refresh', 'reconcile']) {

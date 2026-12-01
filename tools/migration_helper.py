@@ -123,8 +123,19 @@ class Application:
                     state=journal.load(operation)
                     runtime.bind(state,journal.key)
                 else:
+                    previous = body.get('previous_plan')
+                    supersede = None
+                    if previous is not None:
+                        if not isinstance(previous, dict) or set(previous) != {'operation_id', 'digest'}:
+                            raise ValueError('invalid previous plan')
+                        old = journal.load(_name(previous['operation_id']))
+                        if previous['digest'] != old['digest']:
+                            raise ValueError('previous plan digest mismatch')
+                        if old['plan']['bot_id'] == runtime.bot_id and old['results']['migration_outcome'] != 'confirmed':
+                            supersede = old['plan']['operation_id']
                     state=self.engine(journal,runtime).prepare(operation,quiescence=body.get('quiescence'),
-                                                              url_only_ack=body.get('ack_url_only') is True)
+                                                              url_only_ack=body.get('ack_url_only') is True,
+                                                              supersede=supersede)
                 self.inputs[operation]=body.get('runtime') or self.config.get('runtime')
                 return view(journal,state)
 
@@ -345,7 +356,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path not in routes:
                 raise ValueError('unknown route')
             action=self.path.rsplit('/',1)[-1]
-            permitted={'operation_id','runtime','quiescence','ack_url_only'} if action=='plan' else {
+            permitted={'operation_id','runtime','quiescence','ack_url_only','previous_plan'} if action=='plan' else {
                 'operation_id','runtime','digest','quiescence','endpoint_change','application_start','state_transfer','evidence','delivery'}
             if not {'operation_id'} <= set(body) or set(body)-permitted:
                 raise ValueError('unknown request fields')
