@@ -221,21 +221,29 @@ def image_gate(image,expected_key=None):
                 '--mount',f'type=bind,src={root},dst=/run/privacy,readonly','-e','TELEGRAM_API_ID_FILE=/run/privacy/id',
                 '-e','TELEGRAM_API_HASH_FILE=/run/privacy/hash','-e','TELEGRAM_VERBOSITY=3','-e','TELEGRAM_LOG_FILE=/tmp/privacy.log',image]);created=True
             command(['docker','start',name])
-            request=('GET /botinvalid_'+CASES['markers']['token']+'/getMe HTTP/1.0\r\nHost: localhost\r\n\r\n').encode()
-            response=b''
+            url='http://127.0.0.1:8081/botinvalid_'+CASES['markers']['token']+'/getMe'
+            curl_config=('url = "'+url+'"\n').encode()
             for _ in range(30):
-                result=command(['docker','exec','-i',name,'sh','-c','nc -w 2 127.0.0.1 8081'],data=request,timeout=6,check=False)
-                if b'HTTP/' in result.stdout:response=result.stdout;break
+                result=command(['docker','exec','-i',name,'curl','--silent','--max-time','2',
+                                '--config','-','--output','/dev/null','--write-out','%{http_code}'],
+                               data=curl_config,timeout=6,check=False)
+                if result.returncode == 0 and result.stdout in (b'400', b'401', b'404'):
+                    break
                 time.sleep(.2)
-            if not response: raise GateFailure('candidate_http_control_missing')
-            command(['docker','exec',name,'sh','-c','kill -35 1'])
+            else:
+                raise GateFailure('candidate_http_control_missing')
+            # TDLib installs dump_log at SIGRTMIN + 1. The candidate's libc
+            # supplies SIGRTMIN, and --log can redirect stderr to the log file.
+            command(['docker','exec','--user','101:101',name,'sh','-ec',
+                     'minimum=$(kill -l RTMIN); kill -"$((minimum+1))" 1'])
             for _ in range(20):
-                logs=output(['docker','logs',name])
-                if 'Log dump' in logs:break
+                result=command(['docker','logs',name])
+                logs=(result.stdout+result.stderr).decode(errors='replace')
+                file_log=output(['docker','exec',name,'cat','/tmp/privacy.log'])
+                if 'Log dump' in logs+file_log:break
                 time.sleep(.2)
-            file_log=output(['docker','exec',name,'cat','/tmp/privacy.log'])
             assert_private_absent(logs+file_log,MARKERS)
-            if 'botapi_event' not in file_log or 'Log dump' not in logs: raise GateFailure('candidate_log_control_missing')
+            if 'botapi_event' not in file_log or 'Log dump' not in logs+file_log: raise GateFailure('candidate_log_control_missing')
             return {'image_id':inspected['Id'],'repo_digests':inspected.get('RepoDigests',[]),'revision':revision,'build_key':key,
                     'native_requests':1,'source_driver':True,'file_log_records':file_log.count('botapi_event')}
         finally:
