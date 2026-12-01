@@ -1,10 +1,12 @@
 """Validate cold backup manifests; no authority to stop or restore a live service."""
 import argparse
+from contextlib import ExitStack
 import hashlib
+import io
 import json
 from pathlib import Path
 import re
-from state_lifecycle import archive_manifest, validate_shutdown
+from state_lifecycle import archive_manifest
 
 
 def validate_backup(record, archives):
@@ -29,14 +31,19 @@ def validate_backup(record, archives):
         entry = members[name]
         if not isinstance(entry, dict) or set(entry) != {'snapshot_id', 'sha256', 'storage_mapping'}:
             raise ValueError('Invalid archive member metadata')
-        if entry['snapshot_id'] != record['snapshot_id'] or entry['sha256'] != hashlib.sha256(archives[name]).hexdigest():
+        archive = archives[name]
+        stream = io.BytesIO(archive) if isinstance(archive, bytes) else archive
+        stream.seek(0)
+        digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+        if entry['snapshot_id'] != record['snapshot_id'] or entry['sha256'] != digest:
             raise ValueError('Mixed or corrupt archive')
         if not isinstance(entry['storage_mapping'], str) or not entry['storage_mapping']:
             raise ValueError('Missing private storage mapping')
         if entry['storage_mapping'] in mappings:
             raise ValueError('Aliased private storage mapping')
         mappings.add(entry['storage_mapping'])
-        tree = archive_manifest(archives[name])
+        stream.seek(0)
+        tree = archive_manifest(stream)
         if not tree:
             raise ValueError('Empty backup archive')
         manifest[name] = tree
@@ -51,8 +58,10 @@ def main():
     record = json.loads(args.manifest.read_text(encoding='utf8'))
     if not isinstance(record.get('members'), dict) or not set(record['members']) <= {'state', 'private', 'media'}:
         raise ValueError('Invalid private archive names')
-    archives = {name: (args.archive_directory / (name + '.tar')).read_bytes() for name in record['members']}
-    validate_backup(record, archives)
+    with ExitStack() as opened:
+        archives = {name: opened.enter_context((args.archive_directory / (name + '.tar')).open('rb'))
+                    for name in record['members']}
+        validate_backup(record, archives)
     print('Backup manifest/content/ownership structure PASS; live restore NOTRUN')
 
 

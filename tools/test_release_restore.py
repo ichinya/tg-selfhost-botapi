@@ -2,6 +2,7 @@ import copy
 import hashlib
 import io
 import tarfile
+import tempfile
 import unittest
 from check_issue12_restore import validate_backup
 from state_lifecycle import archive_manifest
@@ -60,6 +61,13 @@ class RestoreTests(unittest.TestCase):
             self.assertIn('.hidden', before['state'])
             self.assertNotEqual(archive_manifest(self.archive(uid=0)), before['state'])
             self.assertNotEqual(archive_manifest(self.archive(data=b'new-state')), before['state'])
+
+    def test_archive_file_is_verified_without_loading_it_into_memory(self):
+        record, archives = self.fixture('base')
+        with tempfile.TemporaryFile() as state:
+            state.write(archives['state'])
+            result = validate_backup(record, dict(archives, state=state))
+        self.assertEqual(result, validate_backup(record, archives))
 
     def test_mixed_incomplete_forced_or_corrupt_snapshot_fails(self):
         record, archives = self.fixture('nonroot-split')

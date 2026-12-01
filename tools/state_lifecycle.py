@@ -1,19 +1,26 @@
 """PR42 cold-backup validation primitives; no deployment authority."""
-import hashlib, io, tarfile
+import hashlib
+import io
+import tarfile
 from pathlib import Path
 
 def archive_manifest(raw):
     """Private content/owner/mode comparison; only the aggregate hash is public."""
     result = {}
-    with tarfile.open(fileobj=io.BytesIO(raw)) as archive:
-        for member in archive.getmembers():
+    stream = io.BytesIO(raw) if isinstance(raw, bytes) else raw
+    with tarfile.open(fileobj=stream, mode='r|*') as archive:
+        for member in archive:
             if member.name.startswith('/') or '..' in Path(member.name).parts or member.name in result:
                 raise ValueError('Unsafe or duplicate archive entry')
             if not (member.isfile() or member.isdir()):
                 raise ValueError('Links and special files are not permitted in a cold backup')
-            contents = archive.extractfile(member).read() if member.isfile() else b''
+            digest = hashlib.sha256()
+            if member.isfile():
+                with archive.extractfile(member) as contents:
+                    for block in iter(lambda: contents.read(256 * 1024), b''):
+                        digest.update(block)
             result[member.name] = (member.type.decode('ascii'), member.uid, member.gid, member.mode,
-                                   member.size, member.linkname, hashlib.sha256(contents).hexdigest())
+                                   member.size, member.linkname, digest.hexdigest())
     return result
 
 def validate_shutdown(events, state):
