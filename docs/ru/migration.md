@@ -54,7 +54,26 @@ Actions: preserve, set, polling. Пустой URL не выбирает polling.
 
 ## Helper
 
+Для Bash-адаптера нужны Linux или WSL, Bash 4+, curl, jq и GNU coreutils, включая `mktemp`, `date`, `stat` и `chmod`. Для локального веб-интерфейса нужен Python 3.11 или новее.
+
+Храните конфигурацию вне рабочей копии с правами `0600`. Для кода входа выберите новый файл в каталоге оператора с правами `0700`. Код действует пять минут, сессия — час. Для доступа с другого компьютера добавьте `--port 8765` к команде запуска и откройте туннель `ssh -N -L 8765:127.0.0.1:8765 operator@HOST`.
+
 Приватный helper JSON содержит state_dir, allowed_endpoints, evidence_file, trust_file и fixture=false; optional forbidden_state_roots исключает local mount/webroot paths. evidence_file использует существующую deployment schema и обновляется доверенным оператором. Provider keys задаются независимо от journal binding key.
+
+Пример `helper.json`
+
+```json
+{
+  "state_dir": "/home/operator/.local/state/tg-selfhost-botapi/migrations",
+  "allowed_endpoints": [
+    "https://api.telegram.org",
+    "http://bot-api.internal:8081"
+  ],
+  "evidence_file": "/home/operator/private/deployment.json",
+  "trust_file": "/home/operator/private/providers.json",
+  "fixture": false
+}
+```
 
 ```sh
 python3 tools/migration_helper.py --config /private/helper.json --bootstrap-file /private/bootstrap.txt
@@ -92,6 +111,6 @@ Full preserve дополнительно требует свежий подпи�
 Allowlist должен содержать всех writers. Collector не обнаруживает неизвестных внешних writers, не подтверждает прежний secret, потерянный logOut/close, перенос state или доставку. Эти границы остаются BLOCKED без независимых аудиторов. Docker socket нельзя монтировать в browser, gateway или helper.
 
 ### Итоговый статус приёмки
-Shipped root entry и regenerated adapters используют canonical authority. CI/POSIX, image, native ARM64, browser/rendered-site, full upload, cold restore, VPS и реальная Telegram delivery в этом проходе NOTRUN. С каждым будущим receipt сохраняйте operation/digest и exact image identities. Эти offline checks не переносили и не проверяли существующих production ботов.
+Ссылки на нативные проверки и точные образы опубликованного выпуска находятся в [записи о выпуске](https://github.com/ichinya/tg-selfhost-botapi/blob/main/image-release.lock.json). Результат переноса конкретного бота и проверки его VPS сохраняйте отдельно для каждой операции.
 
 Исторические labels CONFIRMED_REJECTION и NOT_SENT относятся к выведенной raw-curl projection. Canonical engine сохраняет typed failed/waiting/unknown outcomes. getWebhookInfo подтверждает наблюдаемые поля, но не возвращает secret_token.

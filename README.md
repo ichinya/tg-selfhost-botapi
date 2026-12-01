@@ -10,17 +10,20 @@ Includes a webhook User-Agent patch and migration tools.
 
 ## Quick start
 
-Requires Docker with Compose v2. Review the [networking limitations](docs/en/configuration.md#current-limitations)
-before starting on a public host. Create `.env` and fill in `API_ID` / `API_HASH`:
+With Docker and the Compose plugin installed, open a terminal in the project directory and create the settings file.
 
 ```sh
 cp .env.example .env
-docker compose up -d
 ```
 
-The default uses the published GHCR image. Local builds are described in the
-[configuration guide](docs/en/configuration.md).
-See [installation](docs/en/getting-started.md) for networking and verification.
+Open `.env` and enter your Telegram application's `API_ID` and `API_HASH` from [my.telegram.org](https://my.telegram.org). Save the file, then start the published image.
+
+```sh
+docker compose up -d
+docker compose ps
+```
+
+When `botapi` is healthy and `gateway` is up, the API is ready at `http://127.0.0.1:18080`. [Full installation guide](docs/en/getting-started.md) · [Инструкция на русском](docs/ru/getting-started.md).
 
 - Official server source; independent Docker entrypoint.
 - `User-Agent: WebhookDelivery/1.0` on outgoing webhooks.

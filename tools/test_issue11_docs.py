@@ -29,7 +29,6 @@ class DiagnosticPublicationTest(unittest.TestCase):
                 migration = (ROOT / 'docs' / language / 'migration.md').read_text(encoding='utf-8')
                 configuration = (ROOT / 'docs' / language / 'configuration.md').read_text(encoding='utf-8')
                 maintenance = (ROOT / 'docs' / language / 'maintenance.md').read_text(encoding='utf-8')
-                prerequisites = (ROOT / 'docs' / language / 'getting-started.md').read_text(encoding='utf-8')
                 for text in (migration, configuration):
                     for setting in ('MIGRATION_CONNECT_TIMEOUT', 'MIGRATION_REQUEST_DEADLINE', '1..60', '1..300'):
                         self.assertIn(setting, text)
@@ -40,7 +39,7 @@ class DiagnosticPublicationTest(unittest.TestCase):
                 for field in ('logs/migration', '0700', '0600', 'raw', 'schema', 'lock'):
                     self.assertIn(field.lower(), maintenance.lower())
                 for tool in ('mktemp', 'date', 'stat', 'chmod'):
-                    self.assertIn(tool, prerequisites)
+                    self.assertIn(tool, migration)
                 self.assertIn('../../tg_selfhost_botapi_migrator.html', migration)
 
     def test_docs_workflow_checks_fresh_build_with_synthetic_sentinel(self):

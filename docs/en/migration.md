@@ -54,7 +54,26 @@ The token-free probe checks the TLS response from the official API root. It acce
 
 ## Helper
 
+The Bash adapter needs Bash 4+, curl, jq and GNU coreutils on Linux or WSL, including `mktemp`, `date`, `stat` and `chmod`. The local web interface needs Python 3.11+.
+
+Create the configuration outside the checkout with mode `0600`. Use a new bootstrap file in an operator-owned directory with mode `0700`. Read the pairing code privately within five minutes. Sessions last one hour. To connect from another computer, forward the loopback port with `ssh -N -L 8765:127.0.0.1:8765 operator@HOST` and start the helper with `--port 8765`.
+
 Private helper JSON contains state_dir, allowed_endpoints, evidence_file, trust_file and fixture=false; optional forbidden_state_roots excludes local mount/webroot paths. The evidence_file uses the existing deployment schema and must be refreshed by a trusted operator. Provision provider keys independently of the journal binding key.
+
+Example `helper.json`
+
+```json
+{
+  "state_dir": "/home/operator/.local/state/tg-selfhost-botapi/migrations",
+  "allowed_endpoints": [
+    "https://api.telegram.org",
+    "http://bot-api.internal:8081"
+  ],
+  "evidence_file": "/home/operator/private/deployment.json",
+  "trust_file": "/home/operator/private/providers.json",
+  "fixture": false
+}
+```
 
 ```sh
 python3 tools/migration_helper.py --config /private/helper.json --bootstrap-file /private/bootstrap.txt
@@ -92,6 +111,6 @@ The existing tg_selfhost_botapi_migrator.html URL is a static bilingual entry. I
 The allowlist must include every writer. The collector cannot discover unknown external writers, attest an old secret, prove lost logOut/close, move state or certify delivery. Those boundaries remain BLOCKED without their independent auditors. Never mount the Docker socket into the browser, gateway or helper.
 
 ### Final acceptance status
-The shipped root entry and regenerated adapters now use the canonical authority. CI/POSIX, image, native ARM64, browser/rendered-site, full upload, cold restore, VPS and real Telegram gates are NOTRUN in this execution. Retain operation/digest and exact image identities with each future receipt. No existing production bot has been migrated or verified by these offline checks.
+For the deployed release, the native runner tests and image identities are linked in [the release record](https://github.com/ichinya/tg-selfhost-botapi/blob/main/image-release.lock.json). Keep per-operation evidence for the actual bot and VPS separately.
 
 Historical diagnostic labels CONFIRMED_REJECTION and NOT_SENT describe the retired raw-curl projection. The canonical engine keeps typed failed/waiting/unknown outcomes. getWebhookInfo can verify observable profile fields but cannot retrieve secret_token.

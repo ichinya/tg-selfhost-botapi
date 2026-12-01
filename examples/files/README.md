@@ -4,8 +4,8 @@ The file reader requires Linux amd64 or arm64, a kernel supporting openat2 and a
 local API, not a tenant sandbox. Each application sees only its own bot subtree.
 The host/writer is trusted; no nested mounts are permitted beneath that subtree.
 
-1. Prepare state, temp and media sources for `BOTAPI_UID:BOTAPI_GID` as described in
-   Getting started. Configure them in `.env`, then enable split storage:
+1. Prepare state, temp and media sources for `BOTAPI_UID:BOTAPI_GID` for the [chosen server identity](../../docs/en/configuration.md#custom-uid-and-gid).
+   See [split storage](../../docs/en/maintenance.md#split-storage) for media directory permissions. Configure them in `.env`, then enable split storage:
    `docker compose -f docker-compose.yml -f docker-compose.nonroot.yml -f docker-compose.files.yml up -d`.
 2. Call getFile on the trusted private API. Set `BOT_A_ROOT` to the exact bot
    directory in its absolute file_path and `BOT_A_HOST_ROOT` to its existing host

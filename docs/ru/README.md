@@ -11,7 +11,7 @@ User-Agent для webhook и инструменты миграции.
 
 ## Инструкции
 
-- [Установка](getting-started.md) — запуск, локальная сборка или готовый образ, проверка сервиса.
+- [Установка](getting-started.md) — запустить готовый образ и проверить API на своём хосте.
 - [Настройки](configuration.md) — порты, переменные, файлы и доступ.
 - Доступ к файлам: split media + scoped RO volume либо opt-in per-bot Bearer handler;
   [подготовка и граница доверия](configuration.md#файлы-в-local-mode).
@@ -37,11 +37,9 @@ User-Agent для webhook и инструменты миграции.
 Сборка не зависит от aiogram. Их проект упаковывает тот же официальный сервер;
 здесь используется собственная Docker-упаковка.
 
-Сейчас образ поддерживает `linux/amd64`. Для публикации и ночного обновления
-workflow должен попасть в основную ветку и успешно выпустить первый образ.
-Наличие имени образа в Compose само по себе не означает, что он уже опубликован.
+Публичный образ из GHCR поддерживает `linux/amd64` и `linux/arm64`. Точные образы перечислены в [списке проверенных digest](https://github.com/ichinya/tg-selfhost-botapi/blob/main/image-release.lock.json).
 
-Дальнейшая работа собрана в [issues](https://github.com/ichinya/tg-selfhost-botapi/issues/19).
+Дальнейшая работа собрана в [issues](https://github.com/ichinya/tg-selfhost-botapi/issues).
 Защищённые credentials и диагностика описаны в [настройках](configuration.md#файловые-секреты-docker-compose) и [миграции](migration.md#приватные-входы-и-authority).
 
 - [Audit / Аудит](audit-status.md)

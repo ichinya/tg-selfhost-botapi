@@ -16,6 +16,15 @@ class DefaultInstallTests(unittest.TestCase):
         self.assertIn('TELEGRAM_STAT: "false"', base)
         self.assertNotIn('observer:', (ROOT / 'docker-compose.build.yml').read_text())
 
+    def test_quick_start_uses_only_the_default_compose_command(self):
+        for language, heading, verify in [('en', 'Start', 'Verify'), ('ru', 'Запуск', 'Проверка')]:
+            with self.subTest(language=language):
+                guide = (ROOT / 'docs' / language / 'getting-started.md').read_text(encoding='utf-8')
+                self.assertEqual(guide.count(f'\n## {heading}\n'), 1)
+                start = guide.split(f'\n## {heading}\n')[1].split(f'\n## {verify}\n')[0]
+                commands = re.findall(r'^(?:sudo |docker ).*$', start, re.MULTILINE)
+                self.assertEqual(commands, ['docker compose up -d'])
+
     def test_overlay_is_private(self):
         overlay = (ROOT / 'docker-compose.observability.yml').read_text()
         self.assertIn('${MGMT_BIND:-127.0.0.1}:18081:81', overlay)
