@@ -1,1 +1,17 @@
-{"schema":1,"selected_release":null}
+{
+  "schema": 1,
+  "selected_release": {
+    "source_commit": "1228951bf09d4d4e512a2f60d98a2bad597fe1fb",
+    "bot_api_version": "10.3",
+    "bot_api_revision": "e3e9dd8e5b3d7ab8537cd5a10dc31d5ffa8f82d1",
+    "platforms": [
+      "linux/amd64",
+      "linux/arm64"
+    ],
+    "botapi": "ghcr.io/ichinya/tg-selfhost-botapi@sha256:ba6dc3f2cfc5553106f2b87fe1c20256f6706d632a2deb4a734274f96dbaabb9",
+    "observer": "ghcr.io/ichinya/tg-selfhost-botapi@sha256:ff2ce303e4c2d5a3715284adb78890ad67b38a8ffa96763c619622f3f51fc8f6",
+    "downloads": "ghcr.io/ichinya/tg-selfhost-botapi@sha256:873048b515de2b450cf9c88840d40c3be62be4addb13023e67ca581189c55141",
+    "gateway": "nginx@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae",
+    "qualification_url": "https://github.com/ichinya/tg-selfhost-botapi/actions/runs/46599718172"
+  }
+}
