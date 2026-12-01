@@ -37,6 +37,9 @@ RUN cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr/l
  && strip /usr/local/bin/telegram-bot-api
 
 FROM ${ALPINE_IMAGE} AS runtime-base
+# Reserve the IDs used by existing data mounts before Alpine allocates system groups.
+RUN addgroup -g 101 -S telegram-bot-api \
+ && adduser -S -D -H -u 101 -h /var/lib/telegram-bot-api -s /sbin/nologin -G telegram-bot-api telegram-bot-api
 ARG BOT_API_REVISION=e3e9dd8e5b3d7ab8537cd5a10dc31d5ffa8f82d1
 # Public recipe fingerprint, stored in image metadata.
 ARG BUILD_FINGERPRINT=local
@@ -55,8 +58,6 @@ LABEL io.tg-selfhost.privacy-policy="issue17-v1"
 ENV TELEGRAM_WORK_DIR="/var/lib/telegram-bot-api" \
     TELEGRAM_TEMP_DIR="/tmp/telegram-bot-api"
 RUN test -n "$APK_REFRESH_ID" && apk upgrade --no-cache && apk add --no-cache openssl libstdc++ su-exec curl jq \
- && addgroup -g 101 -S telegram-bot-api \
- && adduser -S -D -H -u 101 -h /var/lib/telegram-bot-api -s /sbin/nologin -G telegram-bot-api telegram-bot-api \
  && mkdir -p /var/lib/telegram-bot-api /tmp/telegram-bot-api /var/lib/telegram-bot-api-files \
  && chown telegram-bot-api:telegram-bot-api /var/lib/telegram-bot-api /tmp/telegram-bot-api /var/lib/telegram-bot-api-files \
  && chmod 770 /var/lib/telegram-bot-api-files
