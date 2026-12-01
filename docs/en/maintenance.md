@@ -5,6 +5,8 @@ translation: /docs/ru/maintenance.html
 
 # Maintenance
 
+[Update a two-file installation](#two-file-installation) or [update a Git checkout](#git-checkout). Run examples that use `tools/` from the repository root.
+
 ## Gateway upload storage and changes
 
 The project-scoped `gateway_client_temp` volume stores buffered request bodies;
@@ -218,6 +220,64 @@ qualification. Never run this harness against production mounts.
 
 ## Update an installation
 
+### Two-file installation
+
+Work in the directory containing the running server's `docker-compose.yml`, `.env` and `data/`. Keep the same Compose project name. Save the current YAML, private settings and running image digests for rollback. If you pinned `BOTAPI_IMAGE` in `.env`, select the intended digest for the update.
+
+Download the new standalone YAML alongside the active one.
+
+```sh
+curl -fL -o docker-compose.next.yml https://raw.githubusercontent.com/ichinya/tg-selfhost-botapi/main/install/docker-compose.yml
+```
+
+Once the download succeeds, apply any local YAML changes to the new copy. Validate it and fetch the images while the current server is still running.
+
+```sh
+docker compose -f docker-compose.next.yml config --quiet &&
+  docker compose -f docker-compose.next.yml pull
+```
+
+After both commands succeed, pause client traffic and run `docker compose stop`. Take a [cold backup](#cold-backup-update-and-rollback) of `./data/` preserving numeric owners and permissions. Once the backup is verified, activate the new file in the same directory.
+
+```sh
+mv docker-compose.next.yml docker-compose.yml &&
+  docker compose up -d --wait --wait-timeout 180
+docker compose ps
+curl -i http://127.0.0.1:18080/
+```
+
+Expect a healthy `botapi`, a running `gateway` and HTTP 404 with `"error_code":404`. Keep the existing `.env` and `data/` in place. Recovery uses the saved YAML, images and matching state backup.
+
+### Git checkout
+
+Before updating the checkout, save the current Compose and Nginx files, private settings and running image digests. On an unmodified `main` branch run `git pull --ff-only` from the existing repository directory. In custom commands, replace `docker-compose.<name>.yml` with `compose/<name>.yml`, for example `compose/nonroot.yml`. The three Nginx configs moved to `nginx/` with their original filenames. The root Compose file, `.env` and `./data/` keep their paths.
+
+For an update, use the same project, `.env` and ordered Compose files as the running installation. The example uses the base profile. Include any non-root, files, observability or secrets overlays in `COMPOSE_FILE` in their original order. Check that all target images can be pulled before stopping the stack. Quiesce application writers and complete the cold backup described below.
+
+```sh
+export COMPOSE_FILE=docker-compose.yml
+# For an existing split-storage installation use this setting instead:
+# export COMPOSE_FILE=docker-compose.yml:compose/nonroot.yml:compose/files.yml
+docker compose config --quiet && docker compose pull && docker compose stop
+```
+
+After validating the backup:
+
+```sh
+docker compose up -d --force-recreate --wait --wait-timeout 180 && docker compose ps
+```
+
+For a local build, apply the env files and build overlays from [Building from source](#building-from-source) when building and starting the services. Preserve the actual state source (`$BOTAPI_STATE_SOURCE` for nonroot, `./data`
+for the base model), ownership for the selected server identity (default `101:101`),
+the API endpoint and local-mode settings.
+Do not run two Bot API processes against one data directory. Restoring an old
+image may also require a compatible state backup; image rollback alone is not
+a guarantee.
+
+After an update, check service logs and send a test message to a bot already
+assigned to the server. Confirm the actual webhook URL, delivery status and
+User-Agent in the receiving service's logs.
+
 ### Enable split storage / roll back
 
 1. Stop clients, downloads, Bot API writers and any supervisors that restart them.
@@ -249,32 +309,6 @@ Rotation replaces the protected Bearer file and restarts downloads. Confirm the
 old credential gets 401 and the new one retrieves synthetic bytes. Cache eviction,
 30s I/O timeout and the total deadline can interrupt transfers; no Range/resume
 or retention SLA is promised. Never paste token-bearing paths into reports.
-
-For an update, use the same project, `.env` and ordered Compose files as the running installation. The example uses the base profile. Include any non-root, files, observability or secrets overlays in `COMPOSE_FILE` in their original order. Before stopping, save the previous image digests and configuration and check that all target images can be pulled. Quiesce application writers and complete the cold backup described below.
-
-```sh
-export COMPOSE_FILE=docker-compose.yml
-# For an existing split-storage installation use this setting instead:
-# export COMPOSE_FILE=docker-compose.yml:compose/nonroot.yml:compose/files.yml
-docker compose config --quiet && docker compose pull && docker compose stop
-```
-
-After validating the backup:
-
-```sh
-docker compose up -d --force-recreate --wait --wait-timeout 180 && docker compose ps
-```
-
-For a local build, apply the env files and build overlays from [Building from source](#building-from-source) when building and starting the services. Preserve the actual state source (`$BOTAPI_STATE_SOURCE` for nonroot, `./data`
-for the base model), ownership for the selected server identity (default `101:101`),
-the API endpoint and local-mode settings.
-Do not run two Bot API processes against one data directory. Restoring an old
-image may also require a compatible state backup; image rollback alone is not
-a guarantee.
-
-After an update, check service logs and send a test message to a bot already
-assigned to the server. Confirm the actual webhook URL, delivery status and
-User-Agent in the receiving service's logs.
 
 ## Diagnostics
 
@@ -713,7 +747,7 @@ digest=$(docker buildx imagetools inspect "$repo:latest" | awk '$1 == "Digest:" 
 PR #42 cold-backup validator and shutdown observation primitives are adopted; no second restore system is introduced. Gateway startup waits for botapi service_healthy. Initial shutdown budget is 120s; measure SIGTERM/flush on representative synthetic state before changing it.
 1. Quiesce every application writer. Stop the selected Bot API instance with `docker compose stop -t 120 botapi`; retain private Docker events/inspect evidence of SIGTERM, exit 0 and no SIGKILL/OOM.
 2. While stopped, archive each dedicated state/media root and private configuration separately using `tar --numeric-owner -cpf`. Record one snapshot ID, image receipt/config hashes, archive SHA256, mapping and ownership. A live copy is not a consistent backup.
-3. Validate with `python3 tools/check_issue12_restore.py --manifest /private/backup.json --archive-directory /private/archives`. Provision empty dedicated restore roots, validate archive member paths/types, then restore numeric owners and permissions. Never unpack an unvalidated archive into production roots.
+3. From a repository checkout, validate the backup with `python3 tools/check_issue12_restore.py --manifest /private/backup.json --archive-directory /private/archives`. Provision empty dedicated restore roots, validate archive member paths/types, then restore numeric owners and permissions. Never unpack an unvalidated archive into production roots.
 4. Start the exact saved image/overrides on the isolated restore instance, check token-free readiness, file hashes/ownership and restart. Record a separate runtime receipt.
 5. Update only after the rehearsal. Downgrade compatibility is not guaranteed: rollback uses the matching stopped snapshot and private configuration; do not mix newer database files into old state. Observer stays opt-in.
 
@@ -743,13 +777,15 @@ Doctor inspects actual image architecture, wrapper revision and APK-generation l
 
 ## Verify an installation on a VPS
 
+To check an already running installation, use `docker compose ps` and `curl -i http://127.0.0.1:18080/` from the installation directory. The steps below cover starting a new installation with a selected release.
+
 Run these commands on the Docker host. To use the accepted release, set `BOTAPI_IMAGE` in `.env` to the full `selected_release.botapi` reference in [image-release.lock.json](https://github.com/ichinya/tg-selfhost-botapi/blob/main/image-release.lock.json). If you use overlays, pass the same Compose files to each command.
 
 ```sh
-docker compose config --format json | python3 tools/check_compose_models.py --check-credentials
+docker compose config --quiet
 ```
 
-After the configuration check succeeds, fetch and start the chosen images.
+In a checkout you can also validate the credential settings with `docker compose config --format json | python3 tools/check_compose_models.py --check-credentials`. After the configuration check succeeds, fetch and start the chosen images.
 
 ```sh
 docker compose pull

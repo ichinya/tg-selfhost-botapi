@@ -9,10 +9,13 @@ translation: /docs/ru/
 Docker packaging for the official Telegram Bot API, a webhook User-Agent fix,
 and tools for planning a move between Bot API servers.
 
-## Choose your language
+## Install with Docker Compose
 
-- [English — installation and documentation](docs/en/README.md)
-- [Русский — установка и документация](docs/ru/README.md)
+Download the standalone Compose file and save the settings template as `.env`. The Compose file includes the Nginx configuration.
+
+- [Install in English](docs/en/getting-started.md) · [Установка на русском](docs/ru/getting-started.md)
+- [Update an existing installation](docs/en/maintenance.md#two-file-installation) · [Обновление существующей установки](docs/ru/maintenance.md#установка-из-двух-файлов)
+- [English documentation](docs/en/README.md) · [Документация на русском](docs/ru/README.md)
 
 ## Migration tool
 

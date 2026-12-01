@@ -5,6 +5,8 @@ translation: /docs/ru/configuration.html
 
 # Configuration
 
+In a [two-file installation](getting-started.md), edit the `.env` alongside `docker-compose.yml`. Run `docker compose up -d` from that directory to apply changes. Commands below that use `compose/`, `nginx/` or `tools/` assume a checkout of the repository.
+
 ## Docker Compose file secrets
 
 Compose 2.24.4 or newer supports the optional secrets overlay. Store API ID and
@@ -324,7 +326,7 @@ explicitly empty timeout is invalid. These settings are not passed to containers
 
 ### Gateway logs
 
-The base Compose mounts `nginx/nginx-main.conf` read-only for every profile. Access logs
+In a checkout the gateway mounts `nginx/nginx-main.conf` read-only. The standalone YAML embeds the same configuration. Access logs
 contain only fixed method/route labels, numeric status/bytes and timing. Unknown
 methods use OTHER and unknown paths use other. Request errors are discarded via
 `error_log /dev/null`, including inherited contexts. Diagnose status and timing

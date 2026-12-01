@@ -11,7 +11,8 @@ a webhook User-Agent patch, and migration helpers.
 
 ## Guides
 
-- [Getting started](getting-started.md) — start the published image and check the API on localhost.
+- [Getting started](getting-started.md) — install with `docker-compose.yml` and `.env` and check the API on localhost.
+- [Update a two-file installation](maintenance.md#two-file-installation) — keep settings and data in their original directory.
 - [Configuration](configuration.md) — ports, environment variables, files and access.
 - File access: split media + scoped RO volume, or the opt-in per-bot Bearer handler;
   [setup and trust boundary](configuration.md#files-in-local-mode).

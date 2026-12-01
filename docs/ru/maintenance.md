@@ -5,6 +5,8 @@ translation: /docs/en/maintenance.html
 
 # Обслуживание
 
+[Обновление установки из двух файлов](#установка-из-двух-файлов) · [Обновление копии репозитория](#установка-из-репозитория). Примеры с `tools/` выполняйте из корня репозитория.
+
 ## Хранение загрузок gateway и применение изменений
 
 Project-scoped volume `gateway_client_temp` содержит буферизованные тела запросов,
@@ -217,6 +219,64 @@ rootless/user namespaces и сетевых filesystem нужна отдельн�
 
 ## Обновление установки
 
+### Установка из двух файлов
+
+Выполняйте команды в папке работающего сервера, где лежат `docker-compose.yml`, `.env` и `data/`. Сохраните имя проекта Compose. Для отката сохраните текущий YAML, приватные настройки и digest работающих образов. Если в `.env` задан `BOTAPI_IMAGE` по digest, укажите digest нужного выпуска.
+
+Скачайте новый автономный YAML рядом с действующим.
+
+```sh
+curl -fL -o docker-compose.next.yml https://raw.githubusercontent.com/ichinya/tg-selfhost-botapi/main/install/docker-compose.yml
+```
+
+После успешной загрузки перенесите свои правки YAML в новую копию, если они были. Проверьте конфигурацию и скачайте образы, пока действующий сервер обрабатывает запросы.
+
+```sh
+docker compose -f docker-compose.next.yml config --quiet &&
+  docker compose -f docker-compose.next.yml pull
+```
+
+Когда обе команды завершатся успешно, приостановите клиентский трафик и выполните `docker compose stop`. Сделайте [холодную резервную копию](#холодный-backup-обновление-и-rollback) каталога `./data/` с сохранением UID, GID и прав доступа. После проверки копии активируйте новый файл в той же папке.
+
+```sh
+mv docker-compose.next.yml docker-compose.yml &&
+  docker compose up -d --wait --wait-timeout 180
+docker compose ps
+curl -i http://127.0.0.1:18080/
+```
+
+У `botapi` ожидается статус `healthy`, шлюз должен работать, а запрос к корню — вернуть HTTP 404 с `"error_code":404`. Оставьте существующие `.env` и `data/` на месте. Для отката восстановите сохранённые YAML, образы по digest и соответствующую копию состояния.
+
+### Установка из репозитория
+
+До обновления сохраните текущие файлы Compose и Nginx, приватные настройки и digest работающих образов. Для ветки `main` без локальных правок выполните `git pull --ff-only` в прежней папке репозитория. В своих командах замените `docker-compose.<имя>.yml` на `compose/<имя>.yml`, например `compose/nonroot.yml`. Три конфига Nginx переехали в `nginx/` с прежними именами. Корневой файл Compose, `.env` и `./data/` сохранили свои пути.
+
+Для обновления используйте тот же проект, `.env` и набор файлов Compose, с которыми запущена установка. Ниже приведён базовый профиль. Если включены non-root, files, observability или secrets, перечислите их в `COMPOSE_FILE` в обычном порядке. Перед остановкой проверьте доступность образов нового выпуска. Остановите приложение, записывающее данные, и выполните холодное резервное копирование по инструкции ниже.
+
+```sh
+export COMPOSE_FILE=docker-compose.yml
+# Для существующей установки с раздельным хранилищем используйте вместо предыдущей строки:
+# export COMPOSE_FILE=docker-compose.yml:compose/nonroot.yml:compose/files.yml
+docker compose config --quiet && docker compose pull && docker compose stop
+```
+
+После проверки резервной копии:
+
+```sh
+docker compose up -d --force-recreate --wait --wait-timeout 180 && docker compose ps
+```
+
+Для локальной сборки используйте файлы параметров и build overlay из [инструкции по сборке](#сборка-из-исходников) при сборке и запуске. Сохраните фактический источник состояния (`$BOTAPI_STATE_SOURCE` для nonroot,
+`./data` для базовой модели), владельца выбранной identity сервера (по умолчанию `101:101`),
+endpoint и local mode.
+Не запускайте два процесса Bot API с одним каталогом данных. Для возврата старого
+образа может понадобиться совместимая резервная копия состояния: одного отката
+бинарника недостаточно для гарантии.
+
+После обновления проверьте журналы и отправьте тестовое сообщение боту,
+который уже работает на этом сервере. Проверьте фактический webhook, состояние
+доставки и User-Agent в журнале принимающего сервиса.
+
 ### Включение split storage и откат
 
 1. Остановите клиентов, downloads, writers Bot API и supervisors, которые их
@@ -245,32 +305,6 @@ TDLib modes и настроенные UID/GID writer; reader используе�
 401 со старым credential и synthetic bytes с новым. Cache eviction, I/O timeout
 30 секунд и общий deadline могут прервать передачу; Range/resume и retention SLA
 не обещаются. Не вставляйте token-bearing paths в отчёты.
-
-Для обновления используйте тот же проект, `.env` и набор файлов Compose, с которыми запущена установка. Ниже приведён базовый профиль. Если включены non-root, files, observability или secrets, перечислите их в `COMPOSE_FILE` в обычном порядке. До остановки сохраните предыдущие digest и конфигурацию, проверьте доступность образов нового выпуска. Остановите приложение, записывающее данные, и выполните холодное резервное копирование по инструкции ниже.
-
-```sh
-export COMPOSE_FILE=docker-compose.yml
-# Для существующей установки с раздельным хранилищем используйте вместо предыдущей строки:
-# export COMPOSE_FILE=docker-compose.yml:compose/nonroot.yml:compose/files.yml
-docker compose config --quiet && docker compose pull && docker compose stop
-```
-
-После проверки резервной копии:
-
-```sh
-docker compose up -d --force-recreate --wait --wait-timeout 180 && docker compose ps
-```
-
-Для локальной сборки используйте файлы параметров и build overlay из [инструкции по сборке](#сборка-из-исходников) при сборке и запуске. Сохраните фактический источник состояния (`$BOTAPI_STATE_SOURCE` для nonroot,
-`./data` для базовой модели), владельца выбранной identity сервера (по умолчанию `101:101`),
-endpoint и local mode.
-Не запускайте два процесса Bot API с одним каталогом данных. Для возврата старого
-образа может понадобиться совместимая резервная копия состояния: одного отката
-бинарника недостаточно для гарантии.
-
-После обновления проверьте журналы и отправьте тестовое сообщение боту,
-который уже работает на этом сервере. Проверьте фактический webhook, состояние
-доставки и User-Agent в журнале принимающего сервиса.
 
 ## Диагностика
 
@@ -709,7 +743,7 @@ digest=$(docker buildx imagetools inspect "$repo:latest" | awk '$1 == "Digest:" 
 Приняты cold-backup validator и shutdown primitives PR #42; вторая restore-система не создаётся. Gateway ждёт botapi service_healthy. Начальный shutdown budget — 120s; измерьте SIGTERM/flush на характерном synthetic state перед изменением.
 1. Остановите всех writers приложения. Выполните для выбранного инстанса `docker compose stop -t 120 botapi`; приватно сохраните Docker events/inspect: SIGTERM, exit 0, отсутствие SIGKILL/OOM.
 2. Пока writers остановлены, отдельно архивируйте dedicated state/media roots и приватную конфигурацию через `tar --numeric-owner -cpf`. Запишите один snapshot ID, image receipt/config hashes, SHA256 архивов, mapping и ownership. Копия работающей БД не является согласованным backup.
-3. Проверьте `python3 tools/check_issue12_restore.py --manifest /private/backup.json --archive-directory /private/archives`. Подготовьте пустые dedicated restore roots, проверьте пути/типы членов архива, затем восстановите numeric owners и permissions. Непроверенный архив в production roots распаковывать нельзя.
+3. Из копии репозитория проверьте резервную копию командой `python3 tools/check_issue12_restore.py --manifest /private/backup.json --archive-directory /private/archives`. Подготовьте пустые dedicated restore roots, проверьте пути/типы членов архива, затем восстановите numeric owners и permissions. Непроверенный архив в production roots распаковывать нельзя.
 4. Запустите exact saved image/overrides на изолированном restore-инстансе, проверьте token-free readiness, hashes/ownership и restart. Запишите отдельный runtime receipt.
 5. Обновляйте после репетиции. Совместимость downgrade не гарантируется: rollback использует соответствующий остановленный snapshot и приватную конфигурацию; новые DB files со старым state не смешиваются. Observer остаётся opt-in.
 
@@ -739,13 +773,15 @@ Doctor проверяет actual image architecture, wrapper revision и APK-gen
 
 ## Проверка установки на VPS
 
+Для проверки уже работающего сервера выполните в папке установки `docker compose ps` и `curl -i http://127.0.0.1:18080/`. Ниже описан запуск новой установки с выбранным выпуском.
+
 Выполняйте команды на хосте Docker. Чтобы установить проверенный выпуск по digest, укажите в `.env` для `BOTAPI_IMAGE` полную ссылку из поля `selected_release.botapi` в [image-release.lock.json](https://github.com/ichinya/tg-selfhost-botapi/blob/main/image-release.lock.json). Если используются дополнительные файлы Compose, указывайте их в каждой команде.
 
 ```sh
-docker compose config --format json | python3 tools/check_compose_models.py --check-credentials
+docker compose config --quiet
 ```
 
-После успешной проверки настроек загрузите и запустите выбранные образы.
+В копии репозитория параметры учётных данных можно дополнительно проверить командой `docker compose config --format json | python3 tools/check_compose_models.py --check-credentials`. После успешной проверки настроек загрузите и запустите выбранные образы.
 
 ```sh
 docker compose pull
