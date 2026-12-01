@@ -52,6 +52,9 @@ jobs:
             --mount "type=bind,src=$RUNNER_TEMP/file-contract-secret,dst=/run/secrets/bot-token,readonly" \
             -e FILE_ACCESS_BIND_TEST=/run/secrets/bot-token -w /src "$FILE_FIXTURE_IMAGE" \
             python -m unittest tools.test_file_access.KernelTests.test_private_secret_file_bind_mount
+      - name: Smoke-test host, Docker and remote profiles before merge
+        if: github.event_name == 'pull_request'
+        run: python3 tools/check_deployment_profiles.py
 
   qualify:
     if: >-
@@ -120,6 +123,8 @@ jobs:
           export APK_REFRESH_ID=v1-2000-01-01-g0
           docker build --build-arg APK_REFRESH_ID="$APK_REFRESH_ID" --build-arg BUILD_JOBS=1 -t botapi-candidate:check .
           docker build -f Dockerfile.downloads -t downloads-candidate:check .
+      - name: Smoke-test profiles with the downloads candidate
+        run: python3 tools/check_deployment_profiles.py --downloads-image downloads-candidate:check
       - name: Full synthetic contract and actual image startup
         run: |
           export APK_REFRESH_ID=v1-2000-01-01-g0
