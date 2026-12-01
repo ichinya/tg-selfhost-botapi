@@ -6,6 +6,7 @@ on:
       - 'Dockerfile*'
       - 'docker-compose*.yml'
       - 'examples/files/**'
+      - 'tools/*deployment_profiles.py'
       - 'nginx*.conf'
       - 'tools/*file*.py'
       - 'tools/*download*.py'
