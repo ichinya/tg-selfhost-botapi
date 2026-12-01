@@ -3,9 +3,9 @@ name: Gateway upload acceptance
 on:
   pull_request:
     paths: &upload-paths
-      - 'nginx.conf'
-      - 'nginx-main.conf'
-      - 'docker-compose*.yml'
+      - 'nginx/**'
+      - 'docker-compose.yml'
+      - 'compose/**'
       - 'tools/*gateway_upload*'
       - 'docs/**'
       - 'CONTRIBUTING.md'
@@ -46,7 +46,7 @@ jobs:
           APK_REFRESH_ID: v1-2000-01-01-g0
         run: |
           docker compose config --quiet
-          docker compose -f docker-compose.yml -f docker-compose.build.yml config --quiet
+          docker compose -f docker-compose.yml -f compose/build.yml config --quiet
 
   transport:
     if: >-

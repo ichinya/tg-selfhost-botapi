@@ -10,11 +10,10 @@ Includes a webhook User-Agent patch and migration tools.
 
 ## Quick start
 
-With Docker and the Compose plugin installed, open a terminal in the project directory and create the settings file.
+With Docker Compose 2.23.1 or later, start in an empty directory and download two files.
 
-```sh
-cp .env.example .env
-```
+- Save the [standalone Compose file](https://raw.githubusercontent.com/ichinya/tg-selfhost-botapi/main/install/docker-compose.yml) as `docker-compose.yml`. It includes the Nginx configuration.
+- Save the [settings template](https://raw.githubusercontent.com/ichinya/tg-selfhost-botapi/main/.env.example) as `.env`.
 
 Open `.env` and enter your Telegram application's `API_ID` and `API_HASH` from [my.telegram.org](https://my.telegram.org). Save the file, then start the published image.
 
@@ -39,3 +38,7 @@ authenticated handler: [English](docs/en/configuration.md#files-in-local-mode) �
 
 See the [runtime identity contract](docs/en/configuration.md#addresses-and-storage) for non-root deployments.
 File secrets: [EN](docs/en/configuration.md#docker-compose-file-secrets) · [RU](docs/ru/configuration.md#файловые-секреты-docker-compose).
+
+## Repository layout
+
+The root `docker-compose.yml` runs the source checkout. Optional Compose files live in `compose/` and editable gateway configuration in `nginx/`. The downloadable version lives in `install/`.

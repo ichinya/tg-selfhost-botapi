@@ -66,8 +66,8 @@ def check(root, image, project):
                DOWNLOAD_BOT_TOKEN_FILE=str(token), DOWNLOAD_AUTH_TOKEN_FILE=str(auth),
                REMOTE_TLS_BIND='127.0.0.1', REMOTE_TLS_DIR=str(root/'tls'))
     base = ['docker', 'compose', '--env-file', '/dev/null', '-p', project]
-    for name in ['docker-compose.yml', 'docker-compose.nonroot.yml', 'docker-compose.files.yml',
-                 'examples/files/compose.local.yml', 'docker-compose.downloads.yml', 'examples/files/compose.remote.yml']:
+    for name in ['docker-compose.yml', 'compose/nonroot.yml', 'compose/files.yml',
+                 'examples/files/compose.local.yml', 'compose/downloads.yml', 'examples/files/compose.remote.yml']:
         base += ['-f', str(ROOT/name)]
     model = json.loads(command(*base, 'config', '--format', 'json', env=env))['services']
     if (model['gateway'].get('ports') or model['downloads'].get('ports')

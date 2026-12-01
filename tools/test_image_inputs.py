@@ -10,7 +10,7 @@ from image_inputs import RECIPE, ROOT, build_key, digest, revision, recipe_files
 
 class BuildInputsTest(unittest.TestCase):
     def test_acceptance_inputs_invalidate_old_qualification(self):
-        required = {"docker-compose.nonroot.yml", "docker-compose.files.yml",
+        required = {"compose/nonroot.yml", "compose/files.yml",
                     "tools/check_nonroot.py", "tools/check_nonroot_compose.py",
                     "tools/test_check_nonroot.py", "tools/test_nonroot_compose.py"}
         required.update(p.relative_to(ROOT).as_posix() for p in (ROOT / "tools/fixtures/nonroot").rglob("*") if p.is_file())
@@ -30,7 +30,7 @@ class BuildInputsTest(unittest.TestCase):
         self.assertIn('tools/botapi_healthcheck.sh', files)
     def test_split_recipe_is_fingerprinted(self):
         from image_inputs import RECIPE
-        self.assertIn("docker-compose.files.yml", RECIPE)
+        self.assertIn("compose/files.yml", RECIPE)
 
     def test_downloads_and_qualification_inputs_are_covered(self):
         from image_inputs import RECIPE, DOWNLOADS_RECIPE, ROOT

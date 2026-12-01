@@ -12,18 +12,20 @@ class PrivateSitePathsTest(unittest.TestCase):
             root = Path(directory)
             (root / "media").mkdir()
             (root / "media" / "sentinel").write_text("synthetic")
-            (root / "docker-compose.files.yml").write_text("synthetic")
+            (root / "compose").mkdir()
+            (root / "compose/files.yml").write_text("synthetic")
             self.assertEqual({p.as_posix() for p in private_site_paths(root)},
-                             {"media", "media/sentinel", "docker-compose.files.yml"})
+                             {"media", "media/sentinel", "compose", "compose/files.yml"})
 
     def test_nonroot_artifacts_are_private(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "scratch").mkdir()
             (root / "scratch" / "sentinel").write_text("synthetic")
-            (root / "docker-compose.nonroot.yml").write_text("synthetic")
+            (root / "compose").mkdir()
+            (root / "compose/nonroot.yml").write_text("synthetic")
             self.assertEqual({p.as_posix() for p in private_site_paths(root)},
-                             {"scratch", "scratch/sentinel", "docker-compose.nonroot.yml"})
+                             {"scratch", "scratch/sentinel", "compose", "compose/nonroot.yml"})
 
     def test_nested_private_content_is_rejected(self):
         with TemporaryDirectory() as directory:
@@ -44,13 +46,13 @@ class PrivateSitePathsTest(unittest.TestCase):
             root = Path(directory)
             names = ('files/bot/media', 'secrets/registry', 'examples/files/config.json',
                      'docs/downloads.config.extra.json', 'Dockerfile.downloads',
-                     'docker-compose.downloads.yml')
+                     'compose/downloads.yml')
             for name in names:
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text('synthetic')
             self.assertEqual({p.as_posix() for p in private_site_paths(root)},
-                             set(names) | {'files', 'files/bot', 'secrets', 'examples', 'examples/files'})
+                             set(names) | {'compose', 'files', 'files/bot', 'secrets', 'examples', 'examples/files'})
 
 
 if __name__ == "__main__":

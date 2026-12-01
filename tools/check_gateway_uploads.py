@@ -208,7 +208,7 @@ def compose_manifest(project, nginx, python, config):
         "botapi": {"image": python, "command": ["python", "/mock.py"], "labels": labels,
                    "ports": [], "volumes": [f"{(ROOT / 'tools/gateway_upload_mock.py').as_posix()}:/mock.py:ro"]},
         "gateway": {"image": nginx, "labels": labels, "ports": ["127.0.0.1::80", "127.0.0.1::82"], "cap_add": ["SYS_PTRACE"],
-                    "volumes": [f"{(ROOT / 'nginx-main.conf').as_posix()}:/etc/nginx/nginx.conf:ro", f"{Path(config).as_posix()}:/etc/nginx/conf.d/default.conf:ro", "staging:/var/cache/nginx/client_temp"]}},
+                    "volumes": [f"{(ROOT / 'nginx/nginx-main.conf').as_posix()}:/etc/nginx/nginx.conf:ro", f"{Path(config).as_posix()}:/etc/nginx/conf.d/default.conf:ro", "staging:/var/cache/nginx/client_temp"]}},
         "volumes": {"staging": {"labels": labels}}, "networks": {"default": {"labels": labels}}}
 
 
@@ -243,7 +243,7 @@ class Runner:
             self.report.setdefault("images", {})[name] = {"reference": tag, "id": meta["Id"],
                                                          "digests": meta.get("RepoDigests", []),
                                                          "architecture": meta.get("Architecture")}
-        self.config.write_bytes((ROOT / "nginx.conf").read_bytes())
+        self.config.write_bytes((ROOT / "nginx/nginx.conf").read_bytes())
         self.report["fixture_cap_add"] = ["SYS_PTRACE"]
         self.manifest.write_text(json.dumps(compose_manifest(self.project, images["nginx"], images["python"], self.config)), encoding="utf-8")
         self.compose("config", "--quiet")
@@ -275,7 +275,7 @@ class Runner:
 
     def configure(self, **overrides):
         import re
-        text = (ROOT / "nginx.conf").read_text(encoding="utf-8")
+        text = (ROOT / "nginx/nginx.conf").read_text(encoding="utf-8")
         for key, value in overrides.items():
             text, count = re.subn(r"\b" + key + r"\s+[^;]+;", f"{key} {value};", text)
             if count < 1:
@@ -900,7 +900,7 @@ def main(argv=None):
     if not args.project.startswith("issue4-") or not all(c.isalnum() or c == "-" for c in args.project):
         parser.error("project must use issue4- prefix and alphanumeric/hyphen characters")
     report = {"schema": 1, "revision": args.revision, "profile": args.profile, "project": args.project,
-              "config_sha256": hashlib.sha256((ROOT / "nginx.conf").read_bytes()).hexdigest(),
+              "config_sha256": hashlib.sha256((ROOT / "nginx/nginx.conf").read_bytes()).hexdigest(),
               "expected": inventory(args.profile),
               "scenarios": [{"name": name, "status": "NOTRUN"} for name in inventory(args.profile)], "cleanup": "NOTRUN"}
     report["harness_sha256"] = {name: hashlib.sha256((ROOT / "tools" / name).read_bytes()).hexdigest()

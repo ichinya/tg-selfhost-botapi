@@ -12,10 +12,9 @@ on:
       - '.github/workflows/doctor.yml'
       - 'Dockerfile'
       - 'docker-entrypoint.sh'
-      - 'docker-compose*.yml'
-      - 'nginx.conf'
-      - 'nginx-main.conf'
-      - 'nginx.observability.conf'
+      - 'docker-compose.yml'
+      - 'compose/**'
+      - 'nginx/**'
   push:
     branches: [main]
     paths:
@@ -29,10 +28,9 @@ on:
       - '.github/workflows/doctor.yml'
       - 'Dockerfile'
       - 'docker-entrypoint.sh'
-      - 'docker-compose*.yml'
-      - 'nginx.conf'
-      - 'nginx-main.conf'
-      - 'nginx.observability.conf'
+      - 'docker-compose.yml'
+      - 'compose/**'
+      - 'nginx/**'
   workflow_dispatch:
 permissions:
   contents: read
@@ -58,7 +56,7 @@ jobs:
           APK_REFRESH_ID: v1-2000-01-01-g0
         run: |
           docker compose config --quiet
-          docker compose -f docker-compose.yml -f docker-compose.build.yml config --quiet
+          docker compose -f docker-compose.yml -f compose/build.yml config --quiet
       - name: Check synthetic startup and readiness before merge
         if: github.event_name == 'pull_request'
         timeout-minutes: 8

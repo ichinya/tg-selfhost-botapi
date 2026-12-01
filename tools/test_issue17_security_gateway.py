@@ -12,13 +12,13 @@ ROOT=Path(__file__).resolve().parents[1]
 
 class GatewayPolicy(unittest.TestCase):
     def test_effective_policy_and_unknown_override(self):
-        config=(ROOT/'nginx-main.conf').read_text().replace('include /etc/nginx/conf.d/*.conf;', (ROOT/'nginx.conf').read_text())
+        config=(ROOT/'nginx/nginx-main.conf').read_text().replace('include /etc/nginx/conf.d/*.conf;', (ROOT/'nginx/nginx.conf').read_text())
         tree=nginx_tree(config)
         self.assertTrue(nginx_privacy(tree))
         self.assertFalse(nginx_routes(tree)[-1])
         self.assertFalse(nginx_privacy(nginx_tree(config+'error_log stderr crit;')))
         self.assertFalse(nginx_privacy(nginx_tree(config.replace('default other','default $uri'))))
-        combined = config.replace('server {', (ROOT/'nginx.observability.conf').read_text() + '\nserver {', 1)
+        combined = config.replace('server {', (ROOT/'nginx/nginx.observability.conf').read_text() + '\nserver {', 1)
         self.assertTrue(nginx_privacy(nginx_tree(combined)))
         self.assertFalse(nginx_routes(nginx_tree(combined))[-1])
 

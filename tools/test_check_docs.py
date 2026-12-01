@@ -22,5 +22,5 @@ class PrivacyTests(unittest.TestCase):
     def test_pages_excludes_every_file_example_surface(self):
         config = (Path(__file__).resolve().parents[1] / '_config.yml').read_text(encoding='utf-8')
         for name in ('examples', 'media', 'secrets', 'files', 'Dockerfile.downloads',
-                     'docker-compose.files.yml', 'docker-compose.downloads.yml'):
+                     'compose'):
             self.assertIn('  - ' + name + '\n', config)

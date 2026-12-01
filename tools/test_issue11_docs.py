@@ -15,7 +15,7 @@ class DiagnosticPublicationTest(unittest.TestCase):
             with self.subTest(language=language):
                 text = (ROOT / 'docs' / language / 'maintenance.md').read_text(encoding='utf-8')
                 section = text.split(heading, 1)[1].split('\n## ', 1)[0]
-                for value in ('docker-compose.nonroot.yml', 'docker-compose.files.yml', 'BOTAPI_STATE_SOURCE'):
+                for value in ('compose/nonroot.yml', 'compose/files.yml', 'BOTAPI_STATE_SOURCE'):
                     self.assertIn(value, section)
 
     def test_private_storage_stays_excluded_from_git_and_pages(self):

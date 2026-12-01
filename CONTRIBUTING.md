@@ -19,6 +19,8 @@ Bug reports and focused pull requests are welcome.
 Include the revision, image tag/digest, expected result, actual result and
 reproduction steps. Use synthetic tokens and remove secrets from logs.
 
+Edit the default services in the root `docker-compose.yml` and gateway settings in `nginx/`. After changing either, run `python3 tools/generate_install.py` and commit the updated `install/docker-compose.yml`. CI checks that the downloadable file matches its sources.
+
 For runtime changes, run:
 
 ```sh

@@ -25,16 +25,16 @@ class ComposeSecretsTest(unittest.TestCase):
             env.pop("APK_REFRESH_ID", None)
             if value is not None:
                 env["APK_REFRESH_ID"] = value
-            result = subprocess.run(["docker", "compose", "-f", "docker-compose.yml", "-f", "docker-compose.build.yml", "config"], cwd=ROOT, env=env, capture_output=True, text=True)
+            result = subprocess.run(["docker", "compose", "-f", "docker-compose.yml", "-f", "compose/build.yml", "config"], cwd=ROOT, env=env, capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("APK_REFRESH_ID", result.stderr)
 
     def test_secret_and_legacy_models(self):
         base = "docker-compose.yml"
-        for build in ((), ("docker-compose.build.yml",)):
+        for build in ((), ("compose/build.yml",)):
             legacy = self.model(base, *build)["services"]["botapi"]["environment"]
             self.assertEqual(legacy["TELEGRAM_API_ID"], "id-canary")
-            model = self.model(base, *build, "docker-compose.secrets.yml")
+            model = self.model(base, *build, "compose/secrets.yml")
             bot = model["services"]["botapi"]
             self.assertNotIn("TELEGRAM_API_ID", bot["environment"])
             self.assertNotIn("TELEGRAM_API_HASH", bot["environment"])
@@ -43,7 +43,7 @@ class ComposeSecretsTest(unittest.TestCase):
             self.assertNotIn("secrets", model["services"]["gateway"])
             self.assertNotIn("id-canary", json.dumps(model))
             self.assertNotIn("hash-canary", json.dumps(model))
-            overlay = self.model(base, *build, "docker-compose.secrets.yml", "docker-compose.observability.yml")
+            overlay = self.model(base, *build, "compose/secrets.yml", "compose/observability.yml")
             for service in ("gateway", "observer"):
                 self.assertNotIn("secrets", overlay["services"][service])
             self.assertNotIn("id-canary", json.dumps(overlay))

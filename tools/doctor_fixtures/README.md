@@ -11,7 +11,7 @@ This fixture uses Python stdlib as a synthetic Bot API, with explicit image labe
 `io.tg-selfhost.doctor-fixture=synthetic`, UID/GID 101:101, and real nginx. Doctor
 recognizes its interpreter process only for this labeled fixture and records the
 synthetic limitation. A fixture success never certifies the real Telegram binary.
-The healthy gateway mounts the repository's actual `nginx.conf`, including its
+The healthy gateway mounts the repository's actual `nginx/nginx.conf`, including its
 redaction map. The safe fixture is illustrative; it does not replace shipped config.
 
 Linux local Engine and bridge access are required for READY. Desktop/Windows can

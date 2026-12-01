@@ -36,8 +36,7 @@ HTTP 411 означает отказ публичного listener для transf
 сам по себе не гарантирует справедливость или полное время загрузки.
 HTTP 413 может указывать на лимит тела или ingress, 408 — на таймаут тела клиента,
 504 — на таймаут upstream. Проверяйте также ограничения клиента и внешнего proxy,
-свободное место и inode. При `error_log crit` обычные ошибки nginx не записываются;
-перед передачей фильтруйте диагностические данные.
+свободное место и inode. По умолчанию шлюз направляет журнал ошибок Nginx в `/dev/null`. Для диагностики используйте HTTP-статус и журнал доступа, из которого исключены токены.
 
 
 ## Синтетическая приёмка загрузок gateway
@@ -223,7 +222,7 @@ rootless/user namespaces и сетевых filesystem нужна отдельн�
 1. Остановите клиентов, downloads, writers Bot API и supervisors, которые их
    перезапускают. Согласованно сохраните private state, identity образа, Compose/env,
    secret files и отдельно media для уже разделённой установки.
-2. В окно обслуживания включите non-root и `docker-compose.files.yml` с проверенным образом
+2. В окно обслуживания включите non-root и `compose/files.yml` с проверенным образом
    и конфигурацией. Не копируйте state/binlogs в media и не исправляйте пути TDLib
    DB вручную. По умолчанию переход создаёт новый media cache. Подготовьте media source
    для настроенных UID/GID по [инструкции о раздельном хранилище](#раздельное-хранилище); Compose требует существующий каталог.
@@ -252,7 +251,7 @@ TDLib modes и настроенные UID/GID writer; reader используе�
 ```sh
 export COMPOSE_FILE=docker-compose.yml
 # Для существующей установки с раздельным хранилищем используйте вместо предыдущей строки:
-# export COMPOSE_FILE=docker-compose.yml:docker-compose.nonroot.yml:docker-compose.files.yml
+# export COMPOSE_FILE=docker-compose.yml:compose/nonroot.yml:compose/files.yml
 docker compose config --quiet && docker compose pull && docker compose stop
 ```
 
@@ -350,7 +349,7 @@ fixture перед отдельным synthetic Docker gate.
 Выбирайте тот же упорядоченный набор Compose inputs, что использован при запуске:
 
 ```sh
-python3 tools/doctor.py -f docker-compose.yml -f docker-compose.build.yml \
+python3 tools/doctor.py -f docker-compose.yml -f compose/build.yml \
   --env-file /private/installation.env --project-directory /private/stack \
   -p installation --scenario official-to-self \
   --migration-input /private/decisions.json --format json
@@ -460,7 +459,7 @@ UTC `observed_at` и возраст в секундах. Неизвестные 
 Используйте те же project name/files, что при deployment:
 
 ```sh
-python3 tools/observe_runtime.py --project-directory "$PWD" --file docker-compose.yml --file docker-compose.build.yml --watch
+python3 tools/observe_runtime.py --project-directory "$PWD" --file docker-compose.yml --file compose/build.yml --watch
 ```
 
 Подготовьте принадлежащий оператору `.observability/runtime` с правами 0755.
@@ -475,7 +474,7 @@ build key, image ID и digest — разные поля. Без успешног
 через 90 секунд snapshot stale. Health от них не зависит.
 
 Для supervision установите operator-owned systemd service с `Type=simple`,
-`WorkingDirectory=/opt/tg-selfhost-botapi`, `ExecStart=/usr/bin/python3 /opt/tg-selfhost-botapi/tools/observe_runtime.py --project-directory /opt/tg-selfhost-botapi --file docker-compose.yml --file docker-compose.build.yml --watch`,
+`WorkingDirectory=/opt/tg-selfhost-botapi`, `ExecStart=/usr/bin/python3 /opt/tg-selfhost-botapi/tools/observe_runtime.py --project-directory /opt/tg-selfhost-botapi --file docker-compose.yml --file compose/build.yml --watch`,
 `Restart=on-failure`, `RestartSec=5`, `UMask=0077`; запускайте под доверенным
 host account с Docker и включите `systemctl enable --now botapi-observation.service`.
 Альтернатива — oneshot service с той же командой без --watch и timer с
@@ -565,11 +564,11 @@ settings; наблюдайте UP, остановите Bot API и получи�
 Задайте в BOTAPI_IMAGE и OBSERVER_IMAGE согласованные digest одного выпуска. Сохраните тот же проект и набор файлов Compose:
 
 ```sh
-docker compose -f docker-compose.yml -f docker-compose.observability.yml pull botapi observer gateway
-docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d --force-recreate botapi observer gateway
+docker compose -f docker-compose.yml -f compose/observability.yml pull botapi observer gateway
+docker compose -f docker-compose.yml -f compose/observability.yml up -d --force-recreate botapi observer gateway
 ```
 
-Для local builds используйте `docker-compose.yml`, `docker-compose.build.yml`, `docker-compose.observability.yml` и `docker-compose.observability.build.yml`
+Для local builds используйте `docker-compose.yml`, `compose/build.yml`, `compose/observability.yml` и `compose/observability.build.yml`
 при build/up. Пересоздавайте observer при смене владельца namespace и gateway для
 обновления routing. Rollback выбирает прежнюю совместимую пару и ту же процедуру;
 при необходимости нужна совместимая backup состояния. Обновление только botapi
@@ -731,7 +730,7 @@ Doctor остаётся token-free и не проверяет авторизац
 build_env=$(mktemp)
 python3 tools/image_inputs.py --build-env "$build_env" >/dev/null &&
   docker compose --env-file .env --env-file "$build_env" \
-    -f docker-compose.yml -f docker-compose.build.yml up -d --build
+    -f docker-compose.yml -f compose/build.yml up -d --build
 ```
 
 По умолчанию компиляция идёт в один поток. Сохраните файл параметров для последующих команд Compose с этой сборкой. Если используются дополнительные файлы для хранилища, укажите их после файла сборки.

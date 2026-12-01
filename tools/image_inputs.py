@@ -10,10 +10,11 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 RECIPE = (
-    "docker-compose.downloads.build.yml", "image-inputs.lock.json", "tools/apk_policy.json", "nginx-main.conf", "docker-compose.secrets.yml", "Dockerfile", ".dockerignore", "docker-entrypoint.sh", "patches/webhook-user-agent.patch",
+    "compose/downloads.build.yml", "image-inputs.lock.json", "tools/apk_policy.json", "nginx/nginx-main.conf", "compose/secrets.yml", "Dockerfile", ".dockerignore", "docker-entrypoint.sh", "patches/webhook-user-agent.patch",
     "tools/image_inputs.py", "tools/test_image_inputs.py", "tools/test_entrypoint.py",
     "tools/test_webhook_user_agent.py",
-    "docker-compose.yml", "docker-compose.build.yml", "docker-compose.nonroot.yml", "docker-compose.files.yml",
+    "docker-compose.yml", "compose/build.yml", "compose/nonroot.yml", "compose/files.yml",
+    "install/docker-compose.yml", "tools/generate_install.py", "tools/test_standalone_install.py",
     "tools/check_nonroot.py", "tools/check_nonroot_compose.py",
     "tools/test_check_nonroot.py", "tools/test_nonroot_compose.py",
     "tools/fixtures/nonroot/compose.yml", "tools/fixtures/nonroot/media-probe.sh",
@@ -36,15 +37,15 @@ RECIPE = (
     "tools/apk_refresh_fixture/package.sh",
     'tools/botapi_healthcheck.sh', 'tools/check_stats_source.py',
     'tools/observability/Dockerfile', 'tools/observability/status.schema.json',
-    'docker-compose.yml', 'docker-compose.build.yml', 'nginx.conf',
-    'docker-compose.observability.yml', 'docker-compose.observability.build.yml', 'nginx.observability.conf',
-    "docker-compose.files.yml",
+    'docker-compose.yml', 'compose/build.yml', 'nginx/nginx.conf',
+    'compose/observability.yml', 'compose/observability.build.yml', 'nginx/nginx.observability.conf',
+    "compose/files.yml",
 )
 DOWNLOADS_RECIPE = (
     'Dockerfile.downloads', '.dockerignore', 'tools/file_access.py', 'tools/file_contract.py',
     'tools/download_server.py', 'tools/test_file_access.py', 'tools/test_download_server.py',
     'tools/check_file_contract.py', 'tools/test_check_file_contract.py',
-    'docker-compose.files.yml', 'docker-compose.downloads.yml', 'nginx.conf',
+    'compose/files.yml', 'compose/downloads.yml', 'nginx/nginx.conf',
     'examples/files/local_reader.py', 'examples/files/remote_client.py',
     'examples/files/compose.local.yml', 'examples/files/nginx.downloads.conf',
     'examples/files/compose.remote.yml', 'examples/files/nginx.remote.conf',
@@ -54,7 +55,7 @@ DOWNLOADS_RECIPE = (
     'tools/fixtures/files/mock_botapi.py', 'tools/fixtures/files/synthetic.env',
     'tools/image_inputs.py', 'tools/test_image_inputs.py', '.github/workflows/files.yml',
     '.github/workflows/image.yml',
-    'docker-compose.yml', 'docker-compose.build.yml', '.env.example',
+    'docker-compose.yml', 'compose/build.yml', '.env.example',
     'tools/check_docs.py', 'tools/test_check_docs.py', '_config.yml',
     '.github/workflows/docs.yml',
 )

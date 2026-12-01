@@ -11,16 +11,16 @@ from doctor_checks import settings_checks
 ROOT = Path(__file__).resolve().parents[1]
 BASE = 'docker-compose.yml'
 COMBINATIONS = [
-    (), ('docker-compose.build.yml',),
-    ('docker-compose.files.yml','docker-compose.downloads.yml','docker-compose.downloads.build.yml'),
-    ('docker-compose.observability.yml',),
-    ('docker-compose.build.yml', 'docker-compose.observability.yml', 'docker-compose.observability.build.yml'),
-    ('docker-compose.secrets.yml',),
-    ('docker-compose.secrets.yml', 'docker-compose.observability.yml'),
-    ('docker-compose.nonroot.yml',), ('docker-compose.files.yml',),
-    ('docker-compose.nonroot.yml', 'docker-compose.files.yml'),
-    ('docker-compose.files.yml', 'docker-compose.downloads.yml'),
-    ('docker-compose.files.yml', 'examples/files/compose.local.yml'),
+    (), ('compose/build.yml',),
+    ('compose/files.yml','compose/downloads.yml','compose/downloads.build.yml'),
+    ('compose/observability.yml',),
+    ('compose/build.yml', 'compose/observability.yml', 'compose/observability.build.yml'),
+    ('compose/secrets.yml',),
+    ('compose/secrets.yml', 'compose/observability.yml'),
+    ('compose/nonroot.yml',), ('compose/files.yml',),
+    ('compose/nonroot.yml', 'compose/files.yml'),
+    ('compose/files.yml', 'compose/downloads.yml'),
+    ('compose/files.yml', 'examples/files/compose.local.yml'),
 ]
 
 def check_credentials(model):

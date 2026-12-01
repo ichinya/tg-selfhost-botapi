@@ -6,10 +6,10 @@ from urllib.parse import unquote, urlsplit
 
 
 BASE = "/tg-selfhost-botapi"
-PRIVATE_CONTENT = ("Dockerfile", "Dockerfile.downloads", "nginx.conf", "nginx.observability.conf",
-                   "docker-compose.observability.yml", "docker-compose.observability.build.yml", "docker-entrypoint.sh",
-                   "docker-compose.yml", "docker-compose.build.yml", "docker-compose.files.yml",
-                   "docker-compose.downloads.yml", "migrate_off_to_self.sh", "tools", "data",
+PRIVATE_CONTENT = ("Dockerfile", "Dockerfile.downloads", "nginx",
+                   "docker-entrypoint.sh",
+                   "docker-compose.yml", "compose", "install",
+                   "migrate_off_to_self.sh", "tools", "data",
                    "examples", "media", "secrets", "files", "logs", ".observability", ".issue-flow", ".stats-source", ".safety-work", ".migration-provider")
 
 
@@ -23,10 +23,10 @@ def private_site_paths(root, sentinels=()):
     root = Path(root)
     for path in root.rglob("*"):
         relative = path.relative_to(root)
-        if any(part in (".safety-work", ".migration-provider", ".migration-state", ".migration-private", "files", "secrets", "examples", "data", "scratch", "media", "logs", ".issue-flow") for part in relative.parts) or (
+        if any(part in (".safety-work", ".migration-provider", ".migration-state", ".migration-private", "compose", "nginx", "files", "secrets", "examples", "data", "scratch", "media", "logs", ".issue-flow") for part in relative.parts) or (
             path.name == ".env" or path.name.startswith(".env.") and path.name != ".env.example"
-        ) or path.name in ("binding.key", "migration-helper.env", "Dockerfile.downloads", "docker-compose.downloads.yml", "docker-compose.nonroot.yml", "docker-compose.files.yml", "docker-compose.secrets.yml", "nginx-main.conf", "nginx.observability.conf", "docker-compose.observability.yml", "docker-compose.observability.build.yml") or (
-            path.name.startswith("downloads.config.")
+        ) or path.name in ("binding.key", "migration-helper.env", "Dockerfile.downloads", "nginx.conf", "nginx-main.conf", "nginx.observability.conf") or (
+            path.name.startswith("downloads.config.") or (path.name.startswith("docker-compose.") and path.suffix == ".yml")
         ):
             yield relative
         elif path.is_file():

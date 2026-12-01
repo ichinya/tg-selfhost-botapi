@@ -90,8 +90,8 @@ class StackRunner:
             if any("nginx -T" in value for value in argv):
                 alias = "location /file/ { alias /var/lib/telegram-bot-api/; }" if self.unsafe else ""
                 from pathlib import Path
-                main=(Path(__file__).resolve().parents[1]/'nginx-main.conf').read_text()
-                server=(Path(__file__).resolve().parents[1]/'nginx.conf').read_text() + ("\nserver { " + alias + " }" if alias else "")
+                main=(Path(__file__).resolve().parents[1]/'nginx/nginx-main.conf').read_text()
+                server=(Path(__file__).resolve().parents[1]/'nginx/nginx.conf').read_text() + ("\nserver { " + alias + " }" if alias else "")
                 return 0, main.replace('include /etc/nginx/conf.d/*.conf;',server).encode()
             if argv[-2:] == ["cat", "/proc/1/status"]:
                 return 0, b"Uid:\t101\t101\t101\t101\nGid:\t101\t101\t101\t101\nGroups:\t101\n"

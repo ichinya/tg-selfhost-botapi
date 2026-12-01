@@ -15,10 +15,10 @@ secrets Compose являются bind mount и сохраняют права ф�
 `TELEGRAM_API_HASH_SECRET_PATH`, затем выполните:
 
 ```sh
-docker compose -f docker-compose.yml -f docker-compose.secrets.yml up -d
+docker compose -f docker-compose.yml -f compose/secrets.yml up -d
 ```
 
-Для локальной сборки добавьте `-f docker-compose.build.yml` перед secrets-файлом. Оба файла параметров указаны в [инструкции по сборке](maintenance.md#сборка-из-исходников).
+Для локальной сборки добавьте `-f compose/build.yml` перед secrets-файлом. Оба файла параметров указаны в [инструкции по сборке](maintenance.md#сборка-из-исходников).
 Overlay удаляет значения credentials из итогового окружения контейнера.
 Прежняя конфигурация через переменные окружения сохраняется.
 
@@ -139,7 +139,7 @@ BOTAPI_TEMP_SOURCE=/srv/botapi/scratch
 Первый `-f` выбирает базовый файл Compose, второй применяет настройки пользователя и каталогов. Используйте оба файла и в последующих командах для этой установки.
 
 ```sh
-docker compose -f docker-compose.yml -f docker-compose.nonroot.yml up -d
+docker compose -f docker-compose.yml -f compose/nonroot.yml up -d
 ```
 
 Для действующей установки сначала выполните [процедуру смены владельца](maintenance.md#смена-identity-сервера), чтобы сохранить состояние при смене путей или прав.
@@ -214,7 +214,7 @@ nginx или запрос `setWebhook` этот исходящий заголо�
 Если у приложения для чтения другой UID, подключите только подкаталог файлов выбранного бота в режиме чтения. Для общей группы права каталогов в этом поддереве могут быть до `0750` (чтение и проход), а файлов — до `0640` (чтение). Каталоги состояния и временных файлов остаются приватными.
 
 Разделение storage включается явно: после базового Compose добавьте
-`-f docker-compose.nonroot.yml`, затем `-f docker-compose.files.yml`. Только Bot API
+`-f compose/nonroot.yml`, затем `-f compose/files.yml`. Только Bot API
 пишет `BOTAPI_MEDIA_SOURCE` в `/var/lib/telegram-bot-api-files`
 через `TELEGRAM_FILES_DIR` / `--files-dir`. Без override прежний combined layout
 остаётся приватным. State, абсолютный private temp, логи и файлы учётных данных
@@ -241,7 +241,7 @@ mount и компрометация доверенного writer/host не вх
 до 64 KiB / 30 секунд, не следует redirects и не использует environment proxies.
 
 Ранее описанная схема скачивания с `X-Telegram-Bot-Token` не реализована.
-Удалённая выдача включается `docker-compose.downloads.yml` после base+files.
+Удалённая выдача включается `compose/downloads.yml` после base+files.
 Один handler обслуживает одного бота: `POST /v1/files/download`, JSON только с
 `file_id`, отдельный Bearer из `DOWNLOAD_AUTH_TOKEN_FILE`, bot token из
 `DOWNLOAD_BOT_TOKEN_FILE`. RO монтируется только настроенная subtree. Loopback
@@ -328,7 +328,7 @@ media/private backings и проверяет scoped RO mounts consumers. Сво�
 
 ### Журналы gateway
 
-Базовый Compose монтирует `nginx-main.conf` read-only во всех профилях. Access log
+Базовый Compose монтирует `nginx/nginx-main.conf` read-only во всех профилях. Access log
 содержит только фиксированные метки метода/маршрута, числовые статус/байты и время.
 Неизвестный метод получает OTHER, неизвестный путь — other. Ошибки запросов
 отбрасываются через `error_log /dev/null`, включая наследуемые контексты.
@@ -365,7 +365,7 @@ unknown, сумма выборки — нижняя граница, а не гл
 install -d -m 0700 .observability
 install -d -m 0755 .observability/runtime .observability/migration
 sudo install -d -o 101 -g 101 -m 0700 .observability/registry .observability/credentials
-docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d
+docker compose -f docker-compose.yml -f compose/observability.yml up -d
 ```
 
 Observer делит только network namespace Bot API, работает как 101:101 с read-only
@@ -394,9 +394,9 @@ OBSERVER_BASE с approved Python image digest. Supervision host producer,
 исходы миграции проверяются отдельно от готовности процесса.
 ## Подключение observability
 
-Подготовьте приватные входы `.observability`, описанные выше, затем выполните `docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d`. По умолчанию management доступен на `127.0.0.1:18081`; сохраняйте его приватным. `TELEGRAM_STAT` управляет обоими компонентами только с этим overlay. Для локальной сборки observer подключите также `docker-compose.build.yml` и `docker-compose.observability.build.yml`.
+Подготовьте приватные входы `.observability`, описанные выше, затем выполните `docker compose -f docker-compose.yml -f compose/observability.yml up -d`. По умолчанию management доступен на `127.0.0.1:18081`; сохраняйте его приватным. `TELEGRAM_STAT` управляет обоими компонентами только с этим overlay. Для локальной сборки observer подключите также `compose/build.yml` и `compose/observability.build.yml`.
 
-При совместном использовании файловых секретов и observability указывайте `docker-compose.secrets.yml` перед `docker-compose.observability.yml` и проверяйте, что итоговая конфигурация не содержит inline credentials.
+При совместном использовании файловых секретов и observability указывайте `compose/secrets.yml` перед `compose/observability.yml` и проверяйте, что итоговая конфигурация не содержит inline credentials.
 
 ## Интерфейсы настройки
 

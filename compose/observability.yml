@@ -42,7 +42,7 @@ services:
       - "${MGMT_BIND:-127.0.0.1}:18081:81"
     volumes:
       - type: bind
-        source: ./nginx.observability.conf
+        source: ./nginx/nginx.observability.conf
         target: /etc/nginx/conf.d/observability.conf
         read_only: true
         bind:
