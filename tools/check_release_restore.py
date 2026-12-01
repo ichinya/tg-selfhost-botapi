@@ -20,6 +20,43 @@ def run(*args, timeout=180):
     return subprocess.check_output(args, text=True, timeout=timeout).strip()
 
 
+def rehearsal_config(root, image, gateway, layout):
+    # Render the user's installation path with synthetic inputs before isolating its storage.
+    cmd = ['docker', 'compose', '--env-file', os.devnull, '-f', str(ROOT / 'docker-compose.yml')]
+    if layout == 'nonroot-split':
+        cmd += ['-f', str(ROOT / 'docker-compose.nonroot.yml'), '-f', str(ROOT / 'docker-compose.files.yml')]
+    env = {k: v for k, v in os.environ.items() if k in ('PATH', 'HOME', 'DOCKER_CONFIG', 'DOCKER_CONTEXT', 'DOCKER_HOST')}
+    env.update(API_ID='12345', API_HASH='0123456789abcdef0123456789abcdef', BOTAPI_IMAGE=image,
+               BOTAPI_UID='101', BOTAPI_GID='101', BOTAPI_STATE_SOURCE=str(root / 'state'),
+               BOTAPI_TEMP_SOURCE=str(root / 'temp'), BOTAPI_MEDIA_SOURCE=str(root / 'media'))
+    model = json.loads(subprocess.check_output([*cmd, 'config', '--format', 'json'], env=env, timeout=30))
+    services = model['services']
+    if set(services) != {'botapi', 'gateway'} or services['gateway']['image'] != gateway:
+        raise ValueError('Unexpected base services or gateway image')
+    for service in services.values():
+        service.pop('container_name', None)
+        service.update(restart='no', cpus=1, mem_limit='512m')
+    bot = services['botapi']
+    for mount in bot['volumes']:
+        path = {'/var/lib/telegram-bot-api': 'state', '/tmp/telegram-bot-api': 'temp',
+                '/var/lib/telegram-bot-api-files': 'media'}[mount['target']]
+        mount['source'] = str(root / path)
+    frontend = services['gateway']
+    for mount in frontend['volumes']:
+        if mount['type'] == 'volume' and mount['source'] == 'gateway_client_temp':
+            continue
+        if not (mount['type'] == 'bind' and mount.get('read_only')
+                and Path(mount['source']) in (ROOT / 'nginx.conf', ROOT / 'nginx-main.conf')):
+            raise ValueError('Unexpected gateway mount')
+    ports = frontend['ports']
+    if len(ports) != 1 or ports[0]['host_ip'] != '127.0.0.1' or ports[0]['target'] != 80:
+        raise ValueError('Unexpected gateway listener')
+    ports[0]['published'] = '0'
+    frontend['networks'] = ['default', 'client']
+    return {'services': services, 'volumes': {'gateway_client_temp': {}},
+            'networks': {'default': {'internal': True}, 'client': {}}}
+
+
 def runtime(image, gateway, layout='base'):
     if not re.fullmatch(r'[^@\s]+@sha256:[0-9a-f]{64}', gateway):
         raise ValueError('Gateway requires an immutable candidate')
@@ -28,29 +65,20 @@ def runtime(image, gateway, layout='base'):
     with tempfile.TemporaryDirectory(prefix='botapi-rehearsal-') as tmp:
         root = Path(tmp)
         state, restored = root / 'state', root / 'restored'
-        state.mkdir(); restored.mkdir()
+        state.mkdir()
+        restored.mkdir()
         durable = {'state': (state, restored, '/var/lib/telegram-bot-api')}
         scratch = []
-        config = {'networks': {'default': {'internal': True}, 'client': {}}, 'services': {
-            'botapi': {'image': image, 'cpus': 1, 'mem_limit': '512m',
-                'environment': {'TELEGRAM_API_ID': '12345', 'TELEGRAM_API_HASH': '0123456789abcdef0123456789abcdef', 'TELEGRAM_LOCAL': 'true'},
-                'volumes': [f'{state}:/var/lib/telegram-bot-api'], 'stop_grace_period': '2m',
-                'healthcheck': {'test': ['CMD', '/usr/local/bin/botapi-healthcheck'], 'interval': '2s', 'timeout': '3s', 'retries': 10}},
-            'gateway': {'image': gateway, 'networks': ['default', 'client'], 'cpus': 0.5, 'mem_limit': '128m',
-                'ports': ['127.0.0.1::80'], 'volumes': [f'{ROOT / "nginx.conf"}:/etc/nginx/conf.d/default.conf:ro', f'{ROOT / "nginx-main.conf"}:/etc/nginx/nginx.conf:ro'],
-                'depends_on': {'botapi': {'condition': 'service_healthy'}}}}}
+        config = rehearsal_config(root, image, gateway, layout)
         if layout == 'nonroot-split':
             media, restored_media = root / 'media', root / 'restored-media'
-            media.mkdir(); restored_media.mkdir()
+            media.mkdir()
+            restored_media.mkdir()
             durable['media'] = (media, restored_media, '/var/lib/telegram-bot-api-files')
             temp, restored_temp = root / 'temp', root / 'restored-temp'
-            temp.mkdir(); restored_temp.mkdir()
+            temp.mkdir()
+            restored_temp.mkdir()
             scratch = [temp, restored_temp]
-            bot = config['services']['botapi']
-            bot['user'] = '101:101'
-            bot['environment'].update(TELEGRAM_FILES_DIR='/var/lib/telegram-bot-api-files',
-                BOTAPI_MEDIA_REQUIRE_NONROOT='1', BOTAPI_MEDIA_EXPECTED_UID='101', BOTAPI_MEDIA_EXPECTED_GID='101')
-            bot['volumes'] += [f'{media}:/var/lib/telegram-bot-api-files', f'{temp}:/tmp/telegram-bot-api']
             for directory in (state, restored, media, restored_media, *scratch):
                 run('docker', 'run', '--rm', '--network', 'none', '--cpus', '0.5', '--memory', '128m',
                     '-v', f'{directory}:/prepared', '--entrypoint', 'sh', image,

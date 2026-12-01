@@ -252,6 +252,8 @@ TDLib modes и настроенные UID/GID writer; reader используе�
 
 ```sh
 export COMPOSE_FILE=docker-compose.yml
+# Для существующей установки с раздельным хранилищем используйте вместо предыдущей строки:
+# export COMPOSE_FILE=docker-compose.yml:docker-compose.nonroot.yml:docker-compose.files.yml
 docker compose config --quiet && docker compose pull && docker compose stop
 ```
 
@@ -696,7 +698,7 @@ Production sender harness PR #37 принят. Native jobs amd64 и arm64 соб
 
 ```sh
 repo=ghcr.io/ichinya/tg-selfhost-botapi
-digest=$(docker buildx imagetools inspect "$repo:latest" --format '{{.Manifest.Digest}}') &&
+digest=$(docker buildx imagetools inspect "$repo:latest" | awk '$1 == "Digest:" {print $2; exit}') &&
   index=$(docker buildx imagetools inspect --raw "$repo@$digest") &&
   observer_ref=$(printf '%s' "$index" | jq -er '.annotations["io.tg-selfhost.release.observer"]') &&
   downloads_ref=$(printf '%s' "$index" | jq -er '.annotations["io.tg-selfhost.release.downloads"]') &&

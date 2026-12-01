@@ -256,6 +256,8 @@ For an update, use the same project, `.env` and ordered Compose files as the run
 
 ```sh
 export COMPOSE_FILE=docker-compose.yml
+# For an existing split-storage installation use this setting instead:
+# export COMPOSE_FILE=docker-compose.yml:docker-compose.nonroot.yml:docker-compose.files.yml
 docker compose config --quiet && docker compose pull && docker compose stop
 ```
 
@@ -700,7 +702,7 @@ Once a release with companion annotations is published, resolve the Bot API inde
 
 ```sh
 repo=ghcr.io/ichinya/tg-selfhost-botapi
-digest=$(docker buildx imagetools inspect "$repo:latest" --format '{{.Manifest.Digest}}') &&
+digest=$(docker buildx imagetools inspect "$repo:latest" | awk '$1 == "Digest:" {print $2; exit}') &&
   index=$(docker buildx imagetools inspect --raw "$repo@$digest") &&
   observer_ref=$(printf '%s' "$index" | jq -er '.annotations["io.tg-selfhost.release.observer"]') &&
   downloads_ref=$(printf '%s' "$index" | jq -er '.annotations["io.tg-selfhost.release.downloads"]') &&

@@ -275,12 +275,12 @@ docker login --username "$DOCKERHUB_USER" --password-stdin < "$DOCKERHUB_TOKEN_F
 Pin the chosen release digest in `BOTAPI_IMAGE` and fill in `.env`. Run the following on the target host. If you enabled overlays, use the same files in the same order throughout.
 
 ```sh
-docker version --format '{{.Server.Version}}'
+docker version
 docker compose version
 docker compose config --format json | python3 tools/check_compose_models.py --check-credentials &&
   docker compose pull &&
   docker compose up -d --wait --wait-timeout 180 &&
-  docker inspect --format '{{.State.Health.Status}} {{.Image}}' "$(docker compose ps -q botapi)" &&
+  docker inspect "$(docker compose ps -q botapi)" | jq -r '.[] | [.State.Health.Status, .Image] | @tsv' &&
   docker compose port gateway 80
 curl --silent --show-error --max-time 5 http://127.0.0.1:18080/ |
   jq -e '.ok == false and .error_code == 404'
