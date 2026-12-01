@@ -25,5 +25,5 @@ uses the same-origin loopback helper. Сама Pages-страница мигра
 ## Project
 
 [Source code](https://github.com/ichinya/tg-selfhost-botapi) ·
-[Work plan](https://github.com/ichinya/tg-selfhost-botapi/issues/19) ·
+[Issues](https://github.com/ichinya/tg-selfhost-botapi/issues) ·
 [Contributing](CONTRIBUTING.md)

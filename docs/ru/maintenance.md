@@ -92,7 +92,7 @@ offline-копию под новые UID/GID и проверьте вложен�
 Umask `0027` ограничивает новые права, но не добавляет групповое чтение и не
 меняет существующие файлы. Досье миграции остаются доступными только владельцу.
 При прямом non-root запуске Docker сохраняет дополнительные группы. Для другого
-UID используйте ограниченное RO-поддерево media из инструкции установки.
+UID используйте [каталог файлов бота с доступом только для чтения](configuration.md#файлы-в-local-mode).
 
 ## Раздельное хранилище
 
@@ -226,7 +226,7 @@ rootless/user namespaces и сетевых filesystem нужна отдельн�
 2. В окно обслуживания включите non-root и `docker-compose.files.yml` с проверенным образом
    и конфигурацией. Не копируйте state/binlogs в media и не исправляйте пути TDLib
    DB вручную. По умолчанию переход создаёт новый media cache. Подготовьте media source
-   для настроенных UID/GID по инструкции установки; Compose требует существующий каталог.
+   для настроенных UID/GID по [инструкции о раздельном хранилище](#раздельное-хранилище); Compose требует существующий каталог.
 3. Повторите getFile по сохранённым file_id. Перед доступом consumers проверьте
    новую media subtree, bytes/digest, ownership и mapping. Если upstream вернул
    старый private path, оставьте отказ и разберитесь в причине; доступ к state
@@ -262,7 +262,7 @@ docker compose config --quiet && docker compose pull && docker compose stop
 docker compose up -d --force-recreate --wait --wait-timeout 180 && docker compose ps
 ```
 
-Для локальной сборки используйте файлы параметров и build overlay из [руководства](getting-started.md) при сборке и запуске. Сохраните фактический источник состояния (`$BOTAPI_STATE_SOURCE` для nonroot,
+Для локальной сборки используйте файлы параметров и build overlay из [инструкции по сборке](#сборка-из-исходников) при сборке и запуске. Сохраните фактический источник состояния (`$BOTAPI_STATE_SOURCE` для nonroot,
 `./data` для базовой модели), владельца выбранной identity сервера (по умолчанию `101:101`),
 endpoint и local mode.
 Не запускайте два процесса Bot API с одним каталогом данных. Для возврата старого
@@ -693,9 +693,9 @@ Adoption: policy/validator PR #38 перенесены поверх recipe PR #4
 В образе Bot API `org.opencontainers.image.version` и `org.opencontainers.image.revision` указывают версию сервера и коммит официального репозитория tdlib/telegram-bot-api. `io.tg-selfhost.wrapper-revision` указывает коммит этого репозитория. Для образов observer и downloads стандартная revision указывает их исходный коммит в этом репозитории.
 
 ### Candidate native qualification
-Production sender harness PR #37 принят. Native jobs amd64 и arm64 собирают одинаковые reviewed source/patches и выполняют существующие exact-image privacy/storage/file/observer gates и настоящий production sender/ACK. Promotion использует только два успешных receipts одного workflow run с одинаковыми source, base и APK window. QEMU runtime acceptance не заявляется. В ABI allowlist openat2 добавлен arm64; поддержка остаётся неквалифицированной до native confinement matrix. Реальная доставка Telegram update полным image учитывается отдельно от synthetic sender и остаётся NOTRUN.
+Production sender harness PR #37 принят. Native jobs amd64 и arm64 собирают одинаковые reviewed source/patches и выполняют существующие exact-image privacy/storage/file/observer gates и настоящий production sender/ACK. Promotion использует только два успешных receipts одного workflow run с одинаковыми source, base и APK window. QEMU runtime acceptance не заявляется. Для [выбранного выпуска](https://github.com/ichinya/tg-selfhost-botapi/blob/main/image-release.lock.json) доступ к файлам проверен на обеих архитектурах. Реальная доставка Telegram update полным image учитывается отдельно от synthetic sender и остаётся NOTRUN.
 
-После первой публикации релиза с аннотациями определите digest индекса Bot API, затем прочитайте ссылки на companion-образы из этого же индекса. Перед обновлением тегов `observer-latest`, `downloads-latest` и затем Bot API `latest` CI анонимно скачивает оба варианта каждого из трёх компонентов из публичного пакета `tg-selfhost-botapi`. После выпуска отдельная задача копирует индекс downloads в `tg-selfhost-botapi-downloads:latest` для существующих конфигураций. Доступ к этому пакету регулируют его собственные настройки GHCR. Для развёртывания с observer или downloads используйте закреплённые ссылки ниже.
+Для проверки опубликованного выпуска определите digest индекса Bot API, затем прочитайте ссылки на companion-образы из этого же индекса. Перед обновлением тегов `observer-latest`, `downloads-latest` и затем Bot API `latest` CI анонимно скачивает оба варианта каждого из трёх компонентов из публичного пакета `tg-selfhost-botapi`. После выпуска отдельная задача копирует индекс downloads в `tg-selfhost-botapi-downloads:latest` для существующих конфигураций. Доступ к этому пакету регулируют его собственные настройки GHCR. Для развёртывания с observer или downloads используйте закреплённые ссылки ниже.
 
 ```sh
 repo=ghcr.io/ichinya/tg-selfhost-botapi
@@ -723,7 +723,42 @@ Doctor остаётся token-free и не проверяет авторизац
 ### Актуальная документация adapters
 Разделы migration guide «Явный полный профиль webhook», «Восстановление и authority», «Bash-вход и legacy recovery», «Публичный URL мигратора» и «Ограниченные Compose checkpoints» описывают текущую Python authority. Прежние raw-curl diagnostics — исторические инструменты; они не возобновляют engine operation и не подтверждают миграцию.
 
-### Необязательная reviewed local build
-Из committed checkout один раз выполните `python3 tools/image_inputs.py --build-env /private/build.env`. Файл содержит только публичные build arguments, без API credentials. Затем используйте `docker compose --env-file .env --env-file /private/build.env -f docker-compose.yml -f docker-compose.build.yml up -d --build`. Соответствующие observability/downloads build overlays добавляются только при выборе этих компонентов; используйте тот же build.env. Без APK_REFRESH_ID build overlay отказывает до сборки, исключая незаметное сохранение старых APK layers. Обычная установка через pull по-прежнему требует только API_ID/API_HASH.
+## Сборка из исходников
+
+Для локальной сборки понадобится клон Git и заполненный файл `.env`. Создайте второй файл с закреплёнными версиями исходников и базовых образов.
+
+```sh
+build_env=$(mktemp)
+python3 tools/image_inputs.py --build-env "$build_env" >/dev/null &&
+  docker compose --env-file .env --env-file "$build_env" \
+    -f docker-compose.yml -f docker-compose.build.yml up -d --build
+```
+
+По умолчанию компиляция идёт в один поток. Сохраните файл параметров для последующих команд Compose с этой сборкой. Если используются дополнительные файлы для хранилища, укажите их после файла сборки.
 
 Doctor проверяет actual image architecture, wrapper revision и APK-generation labels. Отсутствие metadata остаётся UNKNOWN; labels не доказывают native runtime, confinement или package freshness. Для старой установки дополнительные metadata checks носят advisory характер; наблюдаемая неподдерживаемая платформа блокирует готовность.
+
+## Проверка установки на VPS
+
+Выполняйте команды на хосте Docker. Чтобы установить проверенный выпуск по digest, укажите в `.env` для `BOTAPI_IMAGE` полную ссылку из поля `selected_release.botapi` в [image-release.lock.json](https://github.com/ichinya/tg-selfhost-botapi/blob/main/image-release.lock.json). Если используются дополнительные файлы Compose, указывайте их в каждой команде.
+
+```sh
+docker compose config --format json | python3 tools/check_compose_models.py --check-credentials
+```
+
+После успешной проверки настроек загрузите и запустите выбранные образы.
+
+```sh
+docker compose pull
+docker compose up -d --wait --wait-timeout 180
+docker compose ps
+curl -i http://127.0.0.1:18080/
+```
+
+Ожидаемый результат — `healthy` у Bot API, работающий gateway и HTTP 404 с полем `"error_code":404`. Для установки из исходников используйте процедуру сборки выше и повторите проверку готовности.
+
+Образ Bot API доступен на GHCR анонимно. При ошибке авторизации сверьте имя образа и права в указанном реестре. Если Docker Hub вернул HTTP 429 при скачивании nginx, войдите в Docker Hub с токеном из приватного файла. При ошибке DNS, TLS или таймауте проверьте доступность реестра с VPS.
+
+```sh
+docker login --username "$DOCKERHUB_USER" --password-stdin < "$DOCKERHUB_TOKEN_FILE"
+```

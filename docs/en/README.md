@@ -11,7 +11,7 @@ a webhook User-Agent patch, and migration helpers.
 
 ## Guides
 
-- [Getting started](getting-started.md) — install, build or pull an image, verify the service.
+- [Getting started](getting-started.md) — start the published image and check the API on localhost.
 - [Configuration](configuration.md) — ports, environment variables, files and access.
 - File access: split media + scoped RO volume, or the opt-in per-bot Bearer handler;
   [setup and trust boundary](configuration.md#files-in-local-mode).
@@ -37,11 +37,9 @@ a webhook User-Agent patch, and migration helpers.
 The build does not depend on aiogram. Their project packages the same official
 server; this repository maintains its own Docker packaging.
 
-The image pipeline supports `linux/amd64`. Publication and scheduled builds require
-the image workflow to be merged into the default branch and its first successful
-release. A configured image name alone does not mean the image has been published.
+The public GHCR image runs on `linux/amd64` and `linux/arm64`. See the [verified image digests](https://github.com/ichinya/tg-selfhost-botapi/blob/main/image-release.lock.json).
 
-Implementation work is tracked in [issues](https://github.com/ichinya/tg-selfhost-botapi/issues/19).
+Implementation work is tracked in [issues](https://github.com/ichinya/tg-selfhost-botapi/issues).
 For protected credentials and diagnostics, see [configuration](configuration.md#docker-compose-file-secrets) and [migration](migration.md#private-inputs-and-authority).
 
 - [Audit / Аудит](audit-status.md)

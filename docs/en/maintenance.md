@@ -91,7 +91,7 @@ without filesystem inheritance their GID is the primary GID, while setgid or ACL
 rules can alter inheritance. Umask `0027` limits new modes but does not add group
 read permissions or change existing files. Keep migration dossiers owner-only.
 Docker supplementary groups are retained in direct non-root launches. A different
-UID reading media needs the scoped read-only subtree described in Getting started.
+UID reading media needs the [scoped read-only file mount](configuration.md#files-in-local-mode).
 
 ## Split storage
 
@@ -227,7 +227,7 @@ qualification. Never run this harness against production mounts.
 2. In a maintenance window enable the non-root and `docker-compose.files.yml` overlays, retaining the exact
    qualified image/config. Never copy state/binlogs into media or edit TDLib DB
    paths by hand. The default transition starts a new media cache.
-   Prepare the new media source for the configured UID/GID as described in Getting started;
+   Prepare the new media source for the configured UID/GID as described in [Split storage](#split-storage);
    Compose refuses a missing root.
 3. Re-run getFile for saved file IDs. Verify that each returned path lies in the
    new media bot subtree, verify bytes/digest, ownership and mount mapping before
@@ -266,7 +266,7 @@ After validating the backup:
 docker compose up -d --force-recreate --wait --wait-timeout 180 && docker compose ps
 ```
 
-For a local build, apply the env files and build overlays from [Getting started](getting-started.md) when building and starting the services. Preserve the actual state source (`$BOTAPI_STATE_SOURCE` for nonroot, `./data`
+For a local build, apply the env files and build overlays from [Building from source](#building-from-source) when building and starting the services. Preserve the actual state source (`$BOTAPI_STATE_SOURCE` for nonroot, `./data`
 for the base model), ownership for the selected server identity (default `101:101`),
 the API endpoint and local-mode settings.
 Do not run two Bot API processes against one data directory. Restoring an old
@@ -697,9 +697,9 @@ The native release workflow publishes the qualified indexes. The repository reco
 On the Bot API image, `org.opencontainers.image.version` is the server version and `org.opencontainers.image.revision` is the commit from tdlib/telegram-bot-api. `io.tg-selfhost.wrapper-revision` identifies this repository’s commit. On the observer and downloads images, the standard revision identifies their sources in this repository.
 
 ### Native qualification candidate
-PR #37 production sender harness is adopted. Both native amd64 and arm64 jobs build the same reviewed source/patches and run existing exact-image privacy/storage/file/observer gates plus actual production sender/ACK. Promotion consumes only the two successful receipts of the same workflow run, source, base and APK window. No QEMU runtime acceptance is claimed. The openat2 ABI allowlist includes arm64; support remains unqualified until the native confinement matrix passes. Actual full-image Telegram update delivery remains NOTRUN separately from synthetic sender delivery.
+PR #37 production sender harness is adopted. Both native amd64 and arm64 jobs build the same reviewed source/patches and run existing exact-image privacy/storage/file/observer gates plus actual production sender/ACK. Promotion consumes only the two successful receipts of the same workflow run, source, base and APK window. No QEMU runtime acceptance is claimed. The file access checks ran on both architectures for the [selected release](https://github.com/ichinya/tg-selfhost-botapi/blob/main/image-release.lock.json). Actual full-image Telegram update delivery remains NOTRUN separately from synthetic sender delivery.
 
-Once a release with companion annotations is published, resolve the Bot API index digest first, then read the companion digests from that exact index. CI anonymously downloads both platforms of all three components from the public `tg-selfhost-botapi` package before updating `observer-latest`, `downloads-latest` and finally Bot API `latest`. After promotion a separate job mirrors the downloads index to `tg-selfhost-botapi-downloads:latest` for existing configurations. That package has its own GHCR access settings. Use the pinned values below for deployments that include either companion.
+To inspect a published release, resolve the Bot API index digest first, then read the companion digests from that exact index. CI anonymously downloads both platforms of all three components from the public `tg-selfhost-botapi` package before updating `observer-latest`, `downloads-latest` and finally Bot API `latest`. After promotion a separate job mirrors the downloads index to `tg-selfhost-botapi-downloads:latest` for existing configurations. That package has its own GHCR access settings. Use the pinned values below for deployments that include either companion.
 
 ```sh
 repo=ghcr.io/ichinya/tg-selfhost-botapi
@@ -727,7 +727,42 @@ Enable the existing observability overlay explicitly. Kuma probes the private to
 ### Authoritative adapter documentation
 The migration guide sections titled Explicit full webhook input, Recovery authority, Bash entry and legacy recovery, Published migrator URL and Bounded Compose checkpoints describe the current Python authority. Earlier raw-curl diagnostics are historical tools and cannot resume an engine operation or certify a migration.
 
-### Reviewed optional local build
-From a committed checkout, run `python3 tools/image_inputs.py --build-env /private/build.env` once. The file contains only public reviewed build arguments, not API credentials. Then use `docker compose --env-file .env --env-file /private/build.env -f docker-compose.yml -f docker-compose.build.yml up -d --build`. Add the corresponding observability/downloads build overlays only when selected; reuse the same build.env. Without APK_REFRESH_ID the build overlay fails before building, avoiding silently stale local APK layers. Default pull-based installation still needs only API_ID/API_HASH.
+## Building from source
+
+Use the build overlay when you need to compile the server locally. From the Git checkout with your configured `.env`, generate a second file containing the pinned source and base image versions.
+
+```sh
+build_env=$(mktemp)
+python3 tools/image_inputs.py --build-env "$build_env" >/dev/null &&
+  docker compose --env-file .env --env-file "$build_env" \
+    -f docker-compose.yml -f docker-compose.build.yml up -d --build
+```
+
+The compiler uses one job by default. Keep the generated file for subsequent Compose commands on this build. Place optional storage overlays after the build overlay.
 
 Doctor inspects actual image architecture, wrapper revision and APK-generation labels. Missing metadata remains UNKNOWN; labels do not prove native runtime, confinement or package freshness. These additional metadata checks are advisory for existing installations; unsupported observed platforms are blocking.
+
+## Verify an installation on a VPS
+
+Run these commands on the Docker host. To use the accepted release, set `BOTAPI_IMAGE` in `.env` to the full `selected_release.botapi` reference in [image-release.lock.json](https://github.com/ichinya/tg-selfhost-botapi/blob/main/image-release.lock.json). If you use overlays, pass the same Compose files to each command.
+
+```sh
+docker compose config --format json | python3 tools/check_compose_models.py --check-credentials
+```
+
+After the configuration check succeeds, fetch and start the chosen images.
+
+```sh
+docker compose pull
+docker compose up -d --wait --wait-timeout 180
+docker compose ps
+curl -i http://127.0.0.1:18080/
+```
+
+Expect a healthy Bot API, a running gateway and HTTP 404 with `"error_code":404`. For a source build, use the build procedure above and repeat the same readiness checks.
+
+The Bot API image is public on GHCR. An authorization error warrants checking the image name and package access at the named registry. A Docker Hub rate limit (HTTP 429) can affect the nginx pull. For Docker Hub, sign in with a token from a private file. For DNS, TLS or timeout errors, check registry connectivity from the VPS.
+
+```sh
+docker login --username "$DOCKERHUB_USER" --password-stdin < "$DOCKERHUB_TOKEN_FILE"
+```
