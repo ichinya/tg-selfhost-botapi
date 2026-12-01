@@ -209,7 +209,7 @@ class Harness:
                 unsafe["services"]["gateway"]["volumes"][0]["source"] = str(alternative)
                 check("alternative-root", unsafe, expected=1)
                 wrong = private / "wrong.conf"
-                wrong.write_text((FIXTURES.parent.parent / "nginx.conf").read_text().replace(":8081", ":8089"), encoding="utf-8")
+                wrong.write_text((FIXTURES.parent.parent / "nginx/nginx.conf").read_text().replace(":8081", ":8089"), encoding="utf-8")
                 check("wrong-port", {"services": {"gateway": {"volumes": [{"type": "bind", "source": str(wrong), "target": "/etc/nginx/conf.d/default.conf", "read_only": True}]}}}, expected=1)
                 check("read-only", {"services": {"botapi": {"volumes": [{"type": "volume", "source": "state", "target": "/var/lib/telegram-bot-api", "read_only": True}]}}}, expected=1)
                 self.stage = "case-uid-denied"

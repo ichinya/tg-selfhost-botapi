@@ -7,10 +7,12 @@ on:
       - '.dockerignore'
       - '.env.example'
       - 'Dockerfile*'
-      - 'docker-compose*.yml'
+      - 'docker-compose.yml'
+      - 'compose/**'
+      - 'install/**'
       - 'docker-entrypoint.sh'
       - 'image-inputs.lock.json'
-      - 'nginx*.conf'
+      - 'nginx/**'
       - 'patches/**'
       - 'tools/**'
       - 'examples/**'
@@ -126,7 +128,7 @@ jobs:
           gateway=$(docker compose config --format json | jq -er '.services.gateway.image')
           [[ "$gateway" =~ ^nginx@sha256:[0-9a-f]{64}$ ]]
           echo "gateway=$gateway" >> "$GITHUB_OUTPUT"
-          docker compose -f docker-compose.yml -f docker-compose.build.yml config --quiet
+          docker compose -f docker-compose.yml -f compose/build.yml config --quiet
       - name: Login to GHCR
         if: github.event_name != 'pull_request'
         uses: docker/login-action@v4
@@ -417,18 +419,32 @@ jobs:
           docker pull --platform "$PLATFORM" "$RELEASE"
           docker compose pull
           test "$(docker image inspect "$repo:latest" --format '{{.Id}}')" = "$(docker image inspect "$RELEASE" --format '{{.Id}}')"
-      - name: Start the documented default Compose stack
+      - name: Start the checkout and standalone public installations
         run: |
           export DOCKER_CONFIG="$RUNNER_TEMP/anonymous-docker"
-          docker compose up -d --wait --wait-timeout 120
-          cid=$(docker compose ps -q botapi)
-          test "$(docker inspect --format '{{.Image}}' "$cid")" = "$(docker image inspect "$RELEASE" --format '{{.Id}}')"
-          for attempt in {1..15}; do
-            code=$(curl -s --max-time 3 -o "$RUNNER_TEMP/public-body" -w '%{http_code}' http://127.0.0.1:18080/) || true
-            if [[ "$code" == 404 ]] && jq -e '.ok == false and .error_code == 404' "$RUNNER_TEMP/public-body"; then exit 0; fi
-            sleep 1
-          done
-          exit 1
+          standalone=$(mktemp -d "$RUNNER_TEMP/public-install.XXXXXX")
+          cp install/docker-compose.yml "$standalone/docker-compose.yml"
+          printf 'API_ID=%s\nAPI_HASH=%s\n' "$API_ID" "$API_HASH" > "$standalone/.env"
+
+          check_install() (
+            cd "$1" || return 1
+            trap 'docker compose down --volumes' EXIT
+            docker compose pull
+            docker compose up -d --wait --wait-timeout 120
+            cid=$(docker compose ps -q botapi)
+            test "$(docker inspect --format '{{.Image}}' "$cid")" = "$(docker image inspect "$RELEASE" --format '{{.Id}}')"
+            docker compose exec -T gateway cat /etc/nginx/nginx.conf | cmp - "$GITHUB_WORKSPACE/nginx/nginx-main.conf"
+            docker compose exec -T gateway cat /etc/nginx/conf.d/default.conf | cmp - "$GITHUB_WORKSPACE/nginx/nginx.conf"
+            for _ in {1..15}; do
+              code=$(curl -s --max-time 3 -o "$RUNNER_TEMP/public-body" -w '%{http_code}' http://127.0.0.1:18080/) || true
+              if [[ "$code" == 404 ]] && jq -e '.ok == false and .error_code == 404' "$RUNNER_TEMP/public-body"; then return 0; fi
+              sleep 1
+            done
+            return 1
+          )
+          check_install "$GITHUB_WORKSPACE"
+          unset API_ID API_HASH
+          check_install "$standalone"
       - name: Stop the disposable public installation
         if: always()
         run: docker compose down --volumes

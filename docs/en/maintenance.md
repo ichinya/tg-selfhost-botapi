@@ -36,8 +36,7 @@ seen by nginx, the dedicated spool budget and ingress deadlines before raising
 limits. Slot limits do not guarantee fairness or a total upload deadline.
 HTTP 413 can indicate a body or ingress limit; 408 indicates client body timeout;
 504 can indicate upstream timeout. Also check client and external proxy limits,
-disk space and inodes. nginx uses `error_log crit`, so ordinary error diagnostics
-are suppressed; filter any diagnostic output before sharing it.
+disk space and inodes. The default gateway config sends the Nginx error log to `/dev/null`. Use the HTTP status and the sanitized access log for diagnosis.
 
 
 ## Synthetic gateway upload acceptance
@@ -224,7 +223,7 @@ qualification. Never run this harness against production mounts.
 1. Stop clients, downloads, Bot API writers and any supervisors that restart them.
    Make a consistent backup of the private state, image identity, Compose/env,
    secret files and, for an existing split installation, media separately.
-2. In a maintenance window enable the non-root and `docker-compose.files.yml` overlays, retaining the exact
+2. In a maintenance window enable the non-root and `compose/files.yml` overlays, retaining the exact
    qualified image/config. Never copy state/binlogs into media or edit TDLib DB
    paths by hand. The default transition starts a new media cache.
    Prepare the new media source for the configured UID/GID as described in [Split storage](#split-storage);
@@ -256,7 +255,7 @@ For an update, use the same project, `.env` and ordered Compose files as the run
 ```sh
 export COMPOSE_FILE=docker-compose.yml
 # For an existing split-storage installation use this setting instead:
-# export COMPOSE_FILE=docker-compose.yml:docker-compose.nonroot.yml:docker-compose.files.yml
+# export COMPOSE_FILE=docker-compose.yml:compose/nonroot.yml:compose/files.yml
 docker compose config --quiet && docker compose pull && docker compose stop
 ```
 
@@ -351,7 +350,7 @@ before the separate synthetic Docker gate.
 Select the same ordered Compose inputs used for deployment:
 
 ```sh
-python3 tools/doctor.py -f docker-compose.yml -f docker-compose.build.yml \
+python3 tools/doctor.py -f docker-compose.yml -f compose/build.yml \
   --env-file /private/installation.env --project-directory /private/stack \
   -p installation --scenario official-to-self \
   --migration-input /private/decisions.json --format json
@@ -464,7 +463,7 @@ Storage and image identity come from a trusted Python 3 host CLI, not the HTTP
 observer. With the same project name/files as deployment, run:
 
 ```sh
-python3 tools/observe_runtime.py --project-directory "$PWD" --file docker-compose.yml --file docker-compose.build.yml --watch
+python3 tools/observe_runtime.py --project-directory "$PWD" --file docker-compose.yml --file compose/build.yml --watch
 ```
 
 Prepare `.observability/runtime` as an owned 0755 directory. Atomic 0644 status.json
@@ -479,7 +478,7 @@ key, image ID and digest are distinct. Without a successful producer they are
 unknown; after 90 seconds the snapshot is stale. Health remains independent.
 
 For supervision, install an operator-owned systemd service with `Type=simple`,
-`WorkingDirectory=/opt/tg-selfhost-botapi`, `ExecStart=/usr/bin/python3 /opt/tg-selfhost-botapi/tools/observe_runtime.py --project-directory /opt/tg-selfhost-botapi --file docker-compose.yml --file docker-compose.build.yml --watch`,
+`WorkingDirectory=/opt/tg-selfhost-botapi`, `ExecStart=/usr/bin/python3 /opt/tg-selfhost-botapi/tools/observe_runtime.py --project-directory /opt/tg-selfhost-botapi --file docker-compose.yml --file compose/build.yml --watch`,
 `Restart=on-failure`, `RestartSec=5`, `UMask=0077`; run as the trusted Docker-capable
 host account and enable with `systemctl enable --now botapi-observation.service`.
 Alternatively use a oneshot service with the same command without --watch and a
@@ -570,11 +569,11 @@ distinguish its failure. This manual Kuma acceptance is NOTRUN in this pass.
 Set BOTAPI_IMAGE and OBSERVER_IMAGE to the matched index digests from the same release. Keep the same project and Compose overrides throughout:
 
 ```sh
-docker compose -f docker-compose.yml -f docker-compose.observability.yml pull botapi observer gateway
-docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d --force-recreate botapi observer gateway
+docker compose -f docker-compose.yml -f compose/observability.yml pull botapi observer gateway
+docker compose -f docker-compose.yml -f compose/observability.yml up -d --force-recreate botapi observer gateway
 ```
 
-For local builds include `docker-compose.yml`, `docker-compose.build.yml`, `docker-compose.observability.yml` and `docker-compose.observability.build.yml` on
+For local builds include `docker-compose.yml`, `compose/build.yml`, `compose/observability.yml` and `compose/observability.build.yml` on
 build/up. Recreate observer whenever its namespace owner changes; recreate gateway
 to refresh routing. Rollback selects the previous compatible pair and follows the
 same procedure, with a compatible state backup when needed. A botapi-only
@@ -735,7 +734,7 @@ Use the build overlay when you need to compile the server locally. From the Git 
 build_env=$(mktemp)
 python3 tools/image_inputs.py --build-env "$build_env" >/dev/null &&
   docker compose --env-file .env --env-file "$build_env" \
-    -f docker-compose.yml -f docker-compose.build.yml up -d --build
+    -f docker-compose.yml -f compose/build.yml up -d --build
 ```
 
 The compiler uses one job by default. Keep the generated file for subsequent Compose commands on this build. Place optional storage overlays after the build overlay.

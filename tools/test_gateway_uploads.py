@@ -35,7 +35,7 @@ class AdmissionTests(unittest.TestCase):
                 s.bind(("127.0.0.1", 0))
                 return s.getsockname()[1]
         self.public, self.trusted, management = port(), port(), port()
-        conf = (gateway.ROOT / "nginx.conf").read_text(encoding="utf-8")
+        conf = (gateway.ROOT / "nginx/nginx.conf").read_text(encoding="utf-8")
         conf = conf.replace("listen 80;", f"listen 127.0.0.1:{self.public};")
         conf = conf.replace("listen 82;", f"listen 127.0.0.1:{self.trusted};")
         conf = conf.replace("listen 81;", f"listen 127.0.0.1:{management};")
@@ -44,7 +44,7 @@ class AdmissionTests(unittest.TestCase):
         conf = conf.replace("/var/cache/nginx/client_temp", self.tmp.name + "/spool")
         conf = conf.replace("client_body_timeout 300s;", "client_body_timeout 2s;")
         path = Path(self.tmp.name) / "nginx.conf"
-        main = (gateway.ROOT / "nginx-main.conf").read_text(encoding="utf-8")
+        main = (gateway.ROOT / "nginx/nginx-main.conf").read_text(encoding="utf-8")
         main = main.replace("user nginx;", "")
         main = main.replace("/var/run/nginx.pid", self.tmp.name + "/nginx.pid")
         main = main.replace("/var/log/nginx/access.log", self.tmp.name + "/access.log")
@@ -211,9 +211,9 @@ class GatewayTests(unittest.TestCase):
     def test_manifest_isolated_and_loopback(self):
         manifest = gateway.compose_manifest("issue4-test", "nginx@sha256:test", "python@sha256:test", "/tmp/config")
         text = json.dumps(manifest)
-        self.assertIn(f"{(gateway.ROOT / 'nginx-main.conf').as_posix()}:/etc/nginx/nginx.conf:ro", manifest["services"]["gateway"]["volumes"])
+        self.assertIn(f"{(gateway.ROOT / 'nginx/nginx-main.conf').as_posix()}:/etc/nginx/nginx.conf:ro", manifest["services"]["gateway"]["volumes"])
         doctor = (gateway.ROOT / "tools/doctor_fixtures/compose.yml").read_text()
-        self.assertIn("../../nginx-main.conf:/etc/nginx/nginx.conf:ro", doctor)
+        self.assertIn("../../nginx/nginx-main.conf:/etc/nginx/nginx.conf:ro", doctor)
         self.assertNotIn("./data", text)
         self.assertEqual(manifest["services"]["botapi"]["ports"], [])
         for service in manifest["services"].values():
@@ -225,7 +225,7 @@ class GatewayTests(unittest.TestCase):
         gateway.use_storage_volume(manifest, "issue4-test")
         volumes = manifest["services"]["gateway"]["volumes"]
         self.assertIn("/tmp/config:/etc/nginx/conf.d/default.conf:ro", volumes)
-        self.assertIn(f"{(gateway.ROOT / 'nginx-main.conf').as_posix()}:/etc/nginx/nginx.conf:ro", volumes)
+        self.assertIn(f"{(gateway.ROOT / 'nginx/nginx-main.conf').as_posix()}:/etc/nginx/nginx.conf:ro", volumes)
         self.assertIn("storage_checks:/var/cache/nginx/client_temp", volumes)
         self.assertNotIn("staging:/var/cache/nginx/client_temp", volumes)
         gateway.replace_spool_volume(manifest, "storage_checks", "fault")
@@ -406,7 +406,7 @@ class GatewayTests(unittest.TestCase):
 
     def test_quick_alias_and_current_nginx_contract(self):
         self.assertEqual(gateway.inventory("quick"), gateway.inventory("fast"))
-        config = (gateway.ROOT / "nginx.conf").read_text(encoding="utf-8")
+        config = (gateway.ROOT / "nginx/nginx.conf").read_text(encoding="utf-8")
         limit = max(map(int, gateway.re.findall(r"client_max_body_size\s+(\d+)m;", config))) * 1024 ** 2
         self.assertEqual(gateway.LIMIT, limit)
         self.assertEqual(gateway.NGINX_IMAGE, "nginx:1.28.0-alpine3.21")

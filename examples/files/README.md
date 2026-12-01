@@ -6,7 +6,7 @@ The host/writer is trusted; no nested mounts are permitted beneath that subtree.
 
 1. Prepare state, temp and media sources for `BOTAPI_UID:BOTAPI_GID` for the [chosen server identity](../../docs/en/configuration.md#custom-uid-and-gid).
    See [split storage](../../docs/en/maintenance.md#split-storage) for media directory permissions. Configure them in `.env`, then enable split storage:
-   `docker compose -f docker-compose.yml -f docker-compose.nonroot.yml -f docker-compose.files.yml up -d`.
+   `docker compose -f docker-compose.yml -f compose/nonroot.yml -f compose/files.yml up -d`.
 2. Call getFile on the trusted private API. Set `BOT_A_ROOT` to the exact bot
    directory in its absolute file_path and `BOT_A_HOST_ROOT` to its existing host
    backing. Verify the full suffix, including token, `:` / `~` and test-DC suffix.
@@ -18,7 +18,7 @@ The host/writer is trusted; no nested mounts are permitted beneath that subtree.
 4. Set `DOWNLOADS_IMAGE` to the qualified image containing the reader, then run:
 
 ```sh
-docker compose -f docker-compose.yml -f docker-compose.nonroot.yml -f docker-compose.files.yml \
+docker compose -f docker-compose.yml -f compose/nonroot.yml -f compose/files.yml \
   -f examples/files/compose.local.yml run --rm reader '<FILE_ID>' > downloaded.bin
 ```
 
@@ -39,9 +39,9 @@ by the host process. Keep the Bot API state and temp roots private. A missing fi
 or an unknown bot subtree should fail the read.
 
 ```bash
-stack=(docker compose -f docker-compose.yml -f docker-compose.nonroot.yml -f docker-compose.files.yml)
+stack=(docker compose -f docker-compose.yml -f compose/nonroot.yml -f compose/files.yml)
 reader=("${stack[@]}" -f examples/files/compose.local.yml)
-remote=("${stack[@]}" -f docker-compose.downloads.yml -f examples/files/compose.remote.yml)
+remote=("${stack[@]}" -f compose/downloads.yml -f examples/files/compose.remote.yml)
 ```
 
 | Application location | Bot API base URL | File access |
@@ -169,8 +169,8 @@ credential (letters, digits, `.`, `_`, `~`, `-`), never the Telegram token.
 Use the same qualified `DOWNLOADS_IMAGE`, `BOT_A_ROOT`, `BOT_A_HOST_ROOT` as above.
 
 ```sh
-docker compose -f docker-compose.yml -f docker-compose.nonroot.yml -f docker-compose.files.yml \
-  -f docker-compose.downloads.yml up -d
+docker compose -f docker-compose.yml -f compose/nonroot.yml -f compose/files.yml \
+  -f compose/downloads.yml up -d
 ```
 
 HTTP port 18082 binds loopback. Install `nginx.downloads.conf` in the host TLS

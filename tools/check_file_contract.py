@@ -50,9 +50,9 @@ def validate_base(model):
     services = model['services']
     mounts = services['gateway'].get('volumes', [])
     allowed = {
-        '/etc/nginx/nginx.conf': ROOT / 'nginx-main.conf',
-        '/etc/nginx/conf.d/default.conf': ROOT / 'nginx.conf',
-        '/etc/nginx/conf.d/observability.conf': ROOT / 'nginx.observability.conf',
+        '/etc/nginx/nginx.conf': ROOT / 'nginx/nginx-main.conf',
+        '/etc/nginx/conf.d/default.conf': ROOT / 'nginx/nginx.conf',
+        '/etc/nginx/conf.d/observability.conf': ROOT / 'nginx/nginx.observability.conf',
     }
     found = set()
     for mount in mounts:
@@ -72,9 +72,9 @@ def validate_base(model):
 
 def validate_gateway_runtime(container):
     allowed = {
-        '/etc/nginx/nginx.conf': ROOT / 'nginx-main.conf',
-        '/etc/nginx/conf.d/default.conf': ROOT / 'nginx.conf',
-        '/etc/nginx/conf.d/observability.conf': ROOT / 'nginx.observability.conf',
+        '/etc/nginx/nginx.conf': ROOT / 'nginx/nginx-main.conf',
+        '/etc/nginx/conf.d/default.conf': ROOT / 'nginx/nginx.conf',
+        '/etc/nginx/conf.d/observability.conf': ROOT / 'nginx/nginx.observability.conf',
     }
     found = set()
     for mount in container.get('Mounts', []):
@@ -137,8 +137,8 @@ def check(report=None):
     if not shutil.which('docker'):
         raise NotRun('Docker CLI unavailable')
     env = {k: v for k, v in os.environ.items() if not k.startswith(('COMPOSE_', 'BOTAPI_', 'GATEWAY_', 'API_'))}
-    env['FIXTURE_NGINX'] = str(ROOT / 'nginx.conf')
-    env['FIXTURE_NGINX_MAIN'] = str(ROOT / 'nginx-main.conf')
+    env['FIXTURE_NGINX'] = str(ROOT / 'nginx/nginx.conf')
+    env['FIXTURE_NGINX_MAIN'] = str(ROOT / 'nginx/nginx-main.conf')
     env['API_ID'] = '12345'
     env['API_HASH'] = 'SYNTHETIC_ONLY'
     try:
@@ -156,7 +156,7 @@ def check(report=None):
                 '-f', str(ROOT / 'docker-compose.yml')]
         validate_base(json.loads(command(base + ['config', '--format', 'json'], env)))
         model = json.loads(command(compose + ['config', '--format', 'json'], env))
-        validate(model, (ROOT / 'nginx.conf').read_text(encoding='utf-8'))
+        validate(model, (ROOT / 'nginx/nginx.conf').read_text(encoding='utf-8'))
         started = True
         command(compose + ['up', '-d', '--build'], env, timeout=300)
         gateway = command(compose + ['ps', '-q', 'gateway'], env).strip()
@@ -249,8 +249,8 @@ def exercise(botapi_image, downloads_image, report):
     project = 'filecontract' + uuid.uuid4().hex[:12]
     env = {k: v for k, v in os.environ.items() if not k.startswith(('COMPOSE_', 'BOTAPI_', 'DOWNLOAD', 'FIXTURE_', 'FILE_', 'API_', 'GATEWAY_'))}
     env.update(BOTAPI_TEST_IMAGE=botapi_image, DOWNLOADS_TEST_IMAGE=downloads_image,
-               FILE_FIXTURE_IMAGE=project + '-fixture', FIXTURE_NGINX=str(ROOT / 'nginx.conf'),
-               FIXTURE_NGINX_MAIN=str(ROOT / 'nginx-main.conf'),
+               FILE_FIXTURE_IMAGE=project + '-fixture', FIXTURE_NGINX=str(ROOT / 'nginx/nginx.conf'),
+               FIXTURE_NGINX_MAIN=str(ROOT / 'nginx/nginx-main.conf'),
                FIXTURE_TLS_CONFIG=str(FIXTURE / 'nginx.downloads.conf'))
     env['FILE_NGINX_IMAGE'] = report['fixture_images']['nginx']
     compose = ['docker', 'compose', '-p', project, '--env-file', str(FIXTURE / 'synthetic.env'),
@@ -263,8 +263,8 @@ def exercise(botapi_image, downloads_image, report):
                      'BOTAPI_TEMP_SOURCE': str(storage / 'temp'),
                      'BOTAPI_MEDIA_SOURCE': str(storage / 'media')}
         base = ['docker', 'compose', '-p', project, '--env-file', str(FIXTURE / 'synthetic.env'),
-                '-f', str(ROOT / 'docker-compose.yml'), '-f', str(ROOT / 'docker-compose.nonroot.yml'),
-                '-f', str(ROOT / 'docker-compose.files.yml')]
+                '-f', str(ROOT / 'docker-compose.yml'), '-f', str(ROOT / 'compose/nonroot.yml'),
+                '-f', str(ROOT / 'compose/files.yml')]
         validate_split(json.loads(command(base + ['config', '--format', 'json'], split_env)))
     report['source_sha256'] = source_hashes()
     report['images'] = {}

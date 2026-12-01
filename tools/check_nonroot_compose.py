@@ -160,7 +160,7 @@ def compose_matrix(commands):
             args = ["compose", "--env-file", str(envfile), "--project-directory", str(ROOT),
                     "-f", str(ROOT / "docker-compose.yml")]
             for layer in layers:
-                args += ["-f", str(ROOT / f"docker-compose.{layer}.yml")]
+                args += ["-f", str(ROOT / "compose" / f"{layer}.yml")]
             return commands.run([*args, "config", "--format", "json"], env=settings, check=False)
         omitted_create_host_path = True
         for layers in ((), ("build",), ("nonroot",), ("nonroot", "build"),

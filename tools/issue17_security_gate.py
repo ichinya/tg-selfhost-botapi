@@ -87,17 +87,17 @@ def compose_models(compose):
         env=dict(os.environ,API_ID='legacy_id_canary',API_HASH='legacy_hash_canary',
             APK_REFRESH_ID='v1-2000-01-01-g0',
             TELEGRAM_API_ID_SECRET_PATH=str(root/'id'),TELEGRAM_API_HASH_SECRET_PATH=str(root/'hash'))
-        for build in ([],['-f','docker-compose.build.yml']):
+        for build in ([],['-f','compose/build.yml']):
             base=compose+['-f','docker-compose.yml']+build
             old=json.loads(output(base+['config','--format','json'],env=env))
             if old['services']['botapi']['environment']['TELEGRAM_API_HASH']!='legacy_hash_canary': raise GateFailure('legacy_model_changed')
-            model=json.loads(output(base+['-f','docker-compose.secrets.yml','config','--format','json'],env=env))
+            model=json.loads(output(base+['-f','compose/secrets.yml','config','--format','json'],env=env))
             bot=model['services']['botapi'];environment=bot['environment']
             if any(k in environment for k in ('TELEGRAM_API_ID','TELEGRAM_API_HASH')): raise GateFailure('inline_credentials_present')
             if environment.get('TELEGRAM_API_ID_FILE')!='/run/secrets/telegram_api_id' or environment.get('TELEGRAM_API_HASH_FILE')!='/run/secrets/telegram_api_hash': raise GateFailure('file_mount_contract')
             if model['services']['gateway'].get('secrets'): raise GateFailure('gateway_secret_grant')
             assert_private_absent(json.dumps(model),['legacy_id_canary','legacy_hash_canary'])
-            overlay=json.loads(output(base+['-f','docker-compose.secrets.yml','-f','docker-compose.observability.yml','config','--format','json'],env=env))
+            overlay=json.loads(output(base+['-f','compose/secrets.yml','-f','compose/observability.yml','config','--format','json'],env=env))
             if any(overlay['services'][name].get('secrets') for name in ('gateway','observer')): raise GateFailure('overlay_secret_grant')
             assert_private_absent(json.dumps(overlay),['legacy_id_canary','legacy_hash_canary'])
     return {'models':6}
@@ -154,7 +154,7 @@ def gateway_gate(compose):
     with tempfile.TemporaryDirectory(prefix=project) as directory:
         root=Path(directory);evidence=root/'evidence';evidence.mkdir()
         config=root/'gateway.conf'
-        production_config = (ROOT/'nginx.conf').read_text()
+        production_config = (ROOT/'nginx/nginx.conf').read_text()
         fixture_config = production_config.replace('client_max_body_size 1m;', 'client_max_body_size 1k;', 1)
         fixture_config = re.sub(r'(?m)^(\s*proxy_read_timeout) \d+s;', r'\1 1s;', fixture_config)
         config.write_text(fixture_config)

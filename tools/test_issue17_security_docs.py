@@ -10,7 +10,7 @@ class SecretDocs(unittest.TestCase):
     def test_nested_configs_and_dossiers_cannot_be_published(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
-            names=('docs/nginx-main.conf','docs/docker-compose.secrets.yml','logs/migration/raw.txt',
+            names=('docs/nginx-main.conf','docs/nginx/new.conf','docs/compose/secrets.yml','logs/migration/raw.txt',
                    'docs/secrets/token','.issue-flow/report.json')
             for name in names:
                 p=root/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_text('synthetic')
@@ -19,7 +19,7 @@ class SecretDocs(unittest.TestCase):
             (root/'renamed.html').write_text('synthetic_publication_marker')
             self.assertIn(Path('renamed.html'),set(private_site_paths(root,['synthetic_publication_marker'])))
         config=(ROOT/'_config.yml').read_text()
-        for name in ('docker-compose.secrets.yml','nginx-main.conf'):
+        for name in ('compose','nginx'):
             self.assertIn('  - '+name,config)
 
     def test_paired_examples_do_not_expand_token_in_child_argv(self):

@@ -24,7 +24,7 @@ def rehearsal_config(root, image, gateway, layout):
     # Render the user's installation path with synthetic inputs before isolating its storage.
     cmd = ['docker', 'compose', '--env-file', os.devnull, '-f', str(ROOT / 'docker-compose.yml')]
     if layout == 'nonroot-split':
-        cmd += ['-f', str(ROOT / 'docker-compose.nonroot.yml'), '-f', str(ROOT / 'docker-compose.files.yml')]
+        cmd += ['-f', str(ROOT / 'compose/nonroot.yml'), '-f', str(ROOT / 'compose/files.yml')]
     env = {k: v for k, v in os.environ.items() if k in ('PATH', 'HOME', 'DOCKER_CONFIG', 'DOCKER_CONTEXT', 'DOCKER_HOST')}
     env.update(API_ID='12345', API_HASH='0123456789abcdef0123456789abcdef', BOTAPI_IMAGE=image,
                BOTAPI_UID='101', BOTAPI_GID='101', BOTAPI_STATE_SOURCE=str(root / 'state'),
@@ -46,7 +46,7 @@ def rehearsal_config(root, image, gateway, layout):
         if mount['type'] == 'volume' and mount['source'] == 'gateway_client_temp':
             continue
         if not (mount['type'] == 'bind' and mount.get('read_only')
-                and Path(mount['source']) in (ROOT / 'nginx.conf', ROOT / 'nginx-main.conf')):
+                and Path(mount['source']) in (ROOT / 'nginx/nginx.conf', ROOT / 'nginx/nginx-main.conf')):
             raise ValueError('Unexpected gateway mount')
     ports = frontend['ports']
     if len(ports) != 1 or ports[0]['host_ip'] != '127.0.0.1' or ports[0]['target'] != 80:

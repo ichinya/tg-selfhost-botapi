@@ -18,9 +18,9 @@ services:
       - '127.0.0.1::80'
       - '127.0.0.1::81'
     volumes:
-      - ../../nginx-main.conf:/etc/nginx/nginx.conf:ro
-      - ../../nginx.conf:/etc/nginx/conf.d/default.conf:ro
-      - ../../nginx.observability.conf:/etc/nginx/conf.d/observability.conf:ro
+      - ../../nginx/nginx-main.conf:/etc/nginx/nginx.conf:ro
+      - ../../nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ../../nginx/nginx.observability.conf:/etc/nginx/conf.d/observability.conf:ro
       - gateway_client_temp:/var/cache/nginx/client_temp
     depends_on:
       botapi:

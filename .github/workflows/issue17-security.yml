@@ -12,6 +12,11 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+      - name: Check standalone installer freshness and resolved mounts
+        run: |
+          docker compose version
+          python3 tools/generate_install.py --check
+          python3 -m unittest discover -s tools -p 'test_standalone_install.py' -v
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'

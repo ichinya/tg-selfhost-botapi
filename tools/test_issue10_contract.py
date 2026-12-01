@@ -20,7 +20,7 @@ class ContractTests(unittest.TestCase):
 
     def test_external_internal_and_entrypoint_ports_agree(self):
         compose = (ROOT / 'docker-compose.yml').read_text(encoding='utf-8')
-        nginx = (ROOT / 'nginx.conf').read_text(encoding='utf-8')
+        nginx = (ROOT / 'nginx/nginx.conf').read_text(encoding='utf-8')
         entrypoint = (ROOT / 'docker-entrypoint.sh').read_text(encoding='utf-8')
         self.assertIn('"${GATEWAY_BIND:-127.0.0.1}:18080:80"', compose)
         self.assertIn('listen 80;', nginx)

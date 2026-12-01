@@ -15,10 +15,10 @@ encrypted secret store. Set `TELEGRAM_API_ID_SECRET_PATH` and
 `TELEGRAM_API_HASH_SECRET_PATH` to those paths, then run:
 
 ```sh
-docker compose -f docker-compose.yml -f docker-compose.secrets.yml up -d
+docker compose -f docker-compose.yml -f compose/secrets.yml up -d
 ```
 
-For a local build insert `-f docker-compose.build.yml` before the secrets file. Pass both env files from the [local build instructions](maintenance.md#building-from-source).
+For a local build insert `-f compose/build.yml` before the secrets file. Pass both env files from the [local build instructions](maintenance.md#building-from-source).
 The overlay removes inline credentials from the effective container environment.
 The existing environment-only configuration remains available.
 
@@ -136,7 +136,7 @@ BOTAPI_TEMP_SOURCE=/srv/botapi/scratch
 The first `-f` selects the base Compose file. The second applies the user, group and host directories. Use both files when managing this installation.
 
 ```sh
-docker compose -f docker-compose.yml -f docker-compose.nonroot.yml up -d
+docker compose -f docker-compose.yml -f compose/nonroot.yml up -d
 ```
 
 For an existing installation, follow [Changing the server identity](maintenance.md#changing-the-server-identity) before switching storage paths or owners.
@@ -210,8 +210,8 @@ headers or a header on `setWebhook` do not configure this outgoing header.
 
 When a reader uses a different UID, grant it read-only access to the chosen bot’s media subtree. A writer and reader can share a group: give directories in that subtree group read/search access (up to `0750`) and files group read access (up to `0640`). Keep the state and temporary directories private.
 
-Split storage is opt-in: add `-f docker-compose.nonroot.yml` and then
-`-f docker-compose.files.yml` after the base Compose file. Bot API alone writes
+Split storage is opt-in: add `-f compose/nonroot.yml` and then
+`-f compose/files.yml` after the base Compose file. Bot API alone writes
 `BOTAPI_MEDIA_SOURCE` at `/var/lib/telegram-bot-api-files` via
 `TELEGRAM_FILES_DIR` / `--files-dir`. Without it the legacy combined layout stays
 private. State, absolute private temp, logs and credential files must not overlap
@@ -239,7 +239,7 @@ The shared stdlib getFile client (`tools/file_contract.py`) bounds upstream JSON
 to 64 KiB / 30 seconds and never follows redirects or environment proxies.
 
 The previously documented `X-Telegram-Bot-Token` download scheme is not implemented.
-Remote downloads use the opt-in `docker-compose.downloads.yml` after the base, non-root and files overlays.
+Remote downloads use the opt-in `compose/downloads.yml` after the base, non-root and files overlays.
 One handler serves one bot: `POST /v1/files/download`, JSON only `file_id`, separate
 Bearer credential from `DOWNLOAD_AUTH_TOKEN_FILE`, bot token from
 `DOWNLOAD_BOT_TOKEN_FILE`. Only the configured subtree is mounted RO. Loopback
@@ -324,7 +324,7 @@ explicitly empty timeout is invalid. These settings are not passed to containers
 
 ### Gateway logs
 
-The base Compose mounts `nginx-main.conf` read-only for every profile. Access logs
+The base Compose mounts `nginx/nginx-main.conf` read-only for every profile. Access logs
 contain only fixed method/route labels, numeric status/bytes and timing. Unknown
 methods use OTHER and unknown paths use other. Request errors are discarded via
 `error_log /dev/null`, including inherited contexts. Diagnose status and timing
@@ -361,7 +361,7 @@ Before Compose up, prepare inputs on the Linux host:
 install -d -m 0700 .observability
 install -d -m 0755 .observability/runtime .observability/migration
 sudo install -d -o 101 -g 101 -m 0700 .observability/registry .observability/credentials
-docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d
+docker compose -f docker-compose.yml -f compose/observability.yml up -d
 ```
 
 The observer shares only Bot API's network namespace. It runs as 101:101 with a
@@ -391,9 +391,9 @@ registry/credential permissions and ownership/rotation are described in
 source; inspect migration outcomes separately from process readiness.
 ## Opt-in observability
 
-Prepare the private `.observability` inputs as described above, then run `docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d`. Management binds to `127.0.0.1:18081` by default; keep it private. `TELEGRAM_STAT` controls both components only with this overlay. For a local observer build also include `docker-compose.build.yml` and `docker-compose.observability.build.yml`.
+Prepare the private `.observability` inputs as described above, then run `docker compose -f docker-compose.yml -f compose/observability.yml up -d`. Management binds to `127.0.0.1:18081` by default; keep it private. `TELEGRAM_STAT` controls both components only with this overlay. For a local observer build also include `compose/build.yml` and `compose/observability.build.yml`.
 
-When combining file secrets with observability, list `docker-compose.secrets.yml` before `docker-compose.observability.yml`, and verify the effective configuration does not contain inline credentials.
+When combining file secrets with observability, list `compose/secrets.yml` before `compose/observability.yml`, and verify the effective configuration does not contain inline credentials.
 
 ## Configuration interfaces
 

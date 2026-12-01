@@ -58,9 +58,9 @@ class CheckerTests(unittest.TestCase):
 
     def test_unsafe_mount_and_alias_are_rejected(self):
         mounts = [
-            {'type': 'bind', 'source': str(checker.ROOT / 'nginx-main.conf'),
+            {'type': 'bind', 'source': str(checker.ROOT / 'nginx/nginx-main.conf'),
              'target': '/etc/nginx/nginx.conf', 'read_only': True},
-            {'type': 'bind', 'source': str(checker.ROOT / 'nginx.conf'),
+            {'type': 'bind', 'source': str(checker.ROOT / 'nginx/nginx.conf'),
              'target': '/etc/nginx/conf.d/default.conf', 'read_only': True},
             {'type': 'volume', 'source': 'gateway_client_temp', 'target': '/var/cache/nginx/client_temp'},
         ]
@@ -74,11 +74,11 @@ class CheckerTests(unittest.TestCase):
     def test_runtime_gateway_mounts_must_match_shipped_config(self):
         def bind(target, source):
             return {'Destination': target, 'Source': str(checker.ROOT / source), 'RW': False}
-        mounts = [bind('/etc/nginx/nginx.conf', 'nginx-main.conf'),
-                  bind('/etc/nginx/conf.d/default.conf', 'nginx.conf'),
+        mounts = [bind('/etc/nginx/nginx.conf', 'nginx/nginx-main.conf'),
+                  bind('/etc/nginx/conf.d/default.conf', 'nginx/nginx.conf'),
                   {'Destination': '/var/cache/nginx/client_temp', 'Type': 'volume', 'RW': True}]
         checker.validate_gateway_runtime({'Mounts': mounts})
-        management = bind('/etc/nginx/conf.d/observability.conf', 'nginx.observability.conf')
+        management = bind('/etc/nginx/conf.d/observability.conf', 'nginx/nginx.observability.conf')
         checker.validate_gateway_runtime({'Mounts': mounts + [management]})
         for bad in ([], mounts[:-1], mounts + [{'Destination': '/state', 'RW': False}],
                     mounts + [{'Destination': '/var/lib/telegram-bot-api', 'RW': False}],
