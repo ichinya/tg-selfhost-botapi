@@ -3,6 +3,7 @@
 import http.client
 import json
 import os
+import ssl
 import sys
 from urllib.parse import urlsplit
 
@@ -33,7 +34,15 @@ def main():
         with open(os.environ['DOWNLOAD_AUTH_TOKEN_FILE'], encoding='ascii') as source:
             secret = source.read(257).strip()
     if not secret or len(secret) > 256: raise ValueError()
-    connection = http.client.HTTPSConnection(url.hostname, url.port, timeout=30)
+    options = {}
+    cert, key = os.environ.get('DOWNLOAD_CLIENT_CERT_FILE'), os.environ.get('DOWNLOAD_CLIENT_KEY_FILE')
+    if bool(cert) != bool(key):
+        raise ValueError()
+    if cert:
+        context = ssl.create_default_context()
+        context.load_cert_chain(cert, key)
+        options['context'] = context
+    connection = http.client.HTTPSConnection(url.hostname, url.port, timeout=30, **options)
     try:
         connection.request('POST', url.path, json.dumps({'file_id': sys.argv[1]}),
                            {'Authorization': 'Bearer ' + secret, 'Content-Type': 'application/json'})

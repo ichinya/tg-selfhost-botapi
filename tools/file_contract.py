@@ -184,9 +184,16 @@ def get_file(binding, file_id):
         connection.close()
 
 
-def local_copy(binding, file_id, output):
-    with Root(binding.bot_root) as root:
-        fd, info = root.open(get_file(binding, file_id))
+def local_copy(binding, file_id, output, *, host_root=None):
+    server_root = absolute_path(binding.bot_root)
+    local_root = server_root if host_root is None else absolute_path(host_root)
+    if local_root.name != server_root.name or any(overlaps(str(local_root), p) for p in binding.private_roots):
+        raise ContractError('invalid per-bot host mapping')
+    with Root(str(local_root)) as root:
+        path = absolute_path(get_file(binding, file_id))
+        if server_root not in path.parents:
+            raise FileAccessError('file unavailable')
+        fd, info = root.open(str(local_root / path.relative_to(server_root)))
         try:
             remaining = info.st_size
             while remaining:

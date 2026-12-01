@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run inside the reader container. Only file_id is accepted from the caller."""
+"""Read from the configured per-bot directory on a host or inside the reader container. Only file_id is accepted from the caller."""
 import os
 from pathlib import Path
 import sys
@@ -21,7 +21,7 @@ def main():
     binding = Binding(token, os.environ['BOTAPI_ENDPOINT'], os.environ['BOT_MEDIA_ROOT'],
                       os.environ['BOT_ROOT'], test_dc=os.environ.get('BOT_TEST_DC', 'false') == 'true',
                       colon=os.environ.get('BOT_COLON_LAYOUT', 'true') == 'true')
-    local_copy(binding, sys.argv[1], sys.stdout.buffer)
+    local_copy(binding, sys.argv[1], sys.stdout.buffer, host_root=os.environ.get('BOT_A_HOST_ROOT'))
 
 
 if __name__ == '__main__':
