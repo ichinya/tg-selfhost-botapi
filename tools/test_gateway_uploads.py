@@ -391,9 +391,18 @@ class GatewayTests(unittest.TestCase):
     def test_workflow_has_clean_export_and_external_cleanup(self):
         workflow = (gateway.ROOT / ".github/workflows/gateway-upload-acceptance.yml").read_text(encoding="utf-8")
         for required in ("git archive HEAD", "ubuntu-24.04", "actions/checkout@v7", "node-version: '24'",
-                         "contents: read", "cancel-in-progress: false", "--profile all", "2700", "if: always()",
+                         "contents: read", "cancel-in-progress: false", '--profile "$UPLOAD_PROFILE"', "2700", "if: always()",
                          gateway.LABEL, "external_cleanup", "if-no-files-found: error"):
             self.assertIn(required, workflow)
+
+    def test_workflow_profiles_cover_full_inventory(self):
+        workflow = (gateway.ROOT / ".github/workflows/gateway-upload-acceptance.yml").read_text()
+        match = gateway.re.search(
+            r"""fromJSON\(github.event_name == 'pull_request' && '([^']+)' \|\| '([^']+)'\)""", workflow)
+        self.assertIsNotNone(match)
+        self.assertEqual(["quick"], json.loads(match[1]))
+        scenarios = [name for profile in json.loads(match[2]) for name in gateway.inventory(profile)]
+        self.assertCountEqual(scenarios, gateway.inventory("all"))
 
     def test_quick_alias_and_current_nginx_contract(self):
         self.assertEqual(gateway.inventory("quick"), gateway.inventory("fast"))
