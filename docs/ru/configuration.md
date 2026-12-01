@@ -5,6 +5,8 @@ translation: /docs/en/configuration.html
 
 # Настройки
 
+В [установке из двух файлов](getting-started.md) настройки хранятся в `.env` рядом с `docker-compose.yml`. После правки выполните в той же папке `docker compose up -d`. Для команд с путями `compose/`, `nginx/` или `tools/` ниже понадобится копия репозитория.
+
 ## Файловые секреты Docker Compose
 
 Для дополнительного secrets overlay нужен Compose версии 2.24.4 или новее.
@@ -328,7 +330,7 @@ media/private backings и проверяет scoped RO mounts consumers. Сво�
 
 ### Журналы gateway
 
-Базовый Compose монтирует `nginx/nginx-main.conf` read-only во всех профилях. Access log
+При запуске из репозитория шлюз монтирует `nginx/nginx-main.conf` только для чтения. В автономном YAML встроена та же конфигурация. Access log
 содержит только фиксированные метки метода/маршрута, числовые статус/байты и время.
 Неизвестный метод получает OTHER, неизвестный путь — other. Ошибки запросов
 отбрасываются через `error_log /dev/null`, включая наследуемые контексты.

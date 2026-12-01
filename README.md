@@ -41,4 +41,11 @@ File secrets: [EN](docs/en/configuration.md#docker-compose-file-secrets) · [RU]
 
 ## Repository layout
 
-The root `docker-compose.yml` runs the source checkout. Optional Compose files live in `compose/` and editable gateway configuration in `nginx/`. The downloadable version lives in `install/`.
+| Path | Used for |
+| --- | --- |
+| `install/docker-compose.yml` | Standalone server installation. Compose reads `.env` alongside it and creates `./data/` on first start. |
+| Root `docker-compose.yml` | Running from a Git checkout with the configuration in `nginx/`. |
+| `compose/` | Optional Compose files for local builds, storage, secrets, downloads and monitoring. |
+| `tools/` | Migration, diagnostics and maintenance commands run from the checkout. |
+
+To update an existing server, follow the instructions for its installation method. [English](docs/en/maintenance.md#update-an-installation) · [Русский](docs/ru/maintenance.md#обновление-установки)
