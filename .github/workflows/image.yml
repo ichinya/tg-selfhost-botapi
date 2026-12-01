@@ -4,13 +4,18 @@ on:
   pull_request:
     paths:
       - '.github/workflows/image.yml'
-      - 'Dockerfile'
-      - 'image-inputs.lock.json'
-      - 'tools/apk_policy.json'
-      - 'tools/apk_refresh_fixture/**'
-      - 'tools/check_apk_refresh.py'
-      - 'tools/image_inputs.py'
-      - 'tools/test_apk_refresh.py'
+      - '.dockerignore'
+      - '.env.example'
+      - 'Dockerfile*'
+      - 'docker-compose*.yml'
+      - 'docker-entrypoint.sh'
+      - 'image-*.lock.json'
+      - 'nginx*.conf'
+      - 'patches/**'
+      - 'tools/**'
+      - 'examples/**'
+      - '*migrat*.sh'
+      - '*migrat*.html'
   push:
     branches: [main]
   workflow_dispatch:
@@ -58,9 +63,6 @@ jobs:
 
   image:
     needs: prepare
-    if: >-
-      github.ref == 'refs/heads/main' &&
-      (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
     strategy:
       fail-fast: false
       matrix:
@@ -78,9 +80,11 @@ jobs:
     timeout-minutes: 180
     permissions:
       contents: read
-      packages: write
+      packages: read
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Require native host and daemon
         run: |
           test "$(uname -m)" = "${{ matrix.host }}"
@@ -102,12 +106,15 @@ jobs:
         timeout-minutes: 11
         run: timeout 600 python3 -m unittest discover -s tools -p 'test_*.py' -v
       - name: Check Compose
+        id: compose
         env:
           API_ID: '12345'
           API_HASH: test-placeholder
           APK_REFRESH_ID: v1-2000-01-01-g0
         run: |
-          docker compose config --quiet
+          gateway=$(docker compose config --format json | jq -er '.services.gateway.image')
+          [[ "$gateway" =~ ^nginx@sha256:[0-9a-f]{64}$ ]]
+          echo "gateway=$gateway" >> "$GITHUB_OUTPUT"
           docker compose -f docker-compose.yml -f docker-compose.build.yml config --quiet
       - name: Login to GHCR
         if: github.event_name != 'pull_request'
@@ -123,6 +130,7 @@ jobs:
             --snapshot "$RUNNER_TEMP/image-inputs.json" >> "$GITHUB_OUTPUT"
       - name: Check previously published build
         id: existing
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:
           BUILD_FINGERPRINT: ${{ steps.inputs.outputs.build_key }}
           REPOSITORY: ${{ github.repository }}
@@ -162,8 +170,8 @@ jobs:
           load: true
           push: false
           tags: botapi-candidate:check
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=botapi-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=botapi-${{ matrix.arch }}
           build-args: |
             BOT_API_REVISION=${{ steps.inputs.outputs.bot_api_revision }}
             ALPINE_IMAGE=${{ steps.inputs.outputs.alpine_image }}
@@ -224,7 +232,7 @@ jobs:
           BOT_API_REVISION: ${{ steps.inputs.outputs.bot_api_revision }}
           ALPINE_IMAGE: ${{ steps.inputs.outputs.alpine_image }}
         run: |
-          docker build --target source --build-arg BOT_API_REVISION="$BOT_API_REVISION" \
+          docker buildx build --load --build-arg APK_REFRESH_ID="${{ steps.inputs.outputs.apk_refresh_id }}" --target source --build-arg BOT_API_REVISION="$BOT_API_REVISION" \
             --build-arg ALPINE_IMAGE="$ALPINE_IMAGE" --tag botapi-nonroot-source:check .
           sh -n tools/fixtures/nonroot/source-semantics.sh
           docker run --rm --read-only --network none --env BOT_API_REVISION \
@@ -245,7 +253,6 @@ jobs:
           timeout 1400 python3 tools/check_nonroot.py --image "$candidate_id" --deadline 1200
           chmod +x tools/fixtures/migration/fake-bot-api.sh
           timeout 240 python3 tools/check_migration_volumes.py --require-docker --image "$candidate_id" --receipt "$RUNNER_TEMP/migration-volume-gate.json"
-          printf '%s\n' "$candidate_id" > qualified-image-id.txt
       - name: Qualify exact native image before publish or promotion
         env:
           BUILD_FINGERPRINT: ${{ steps.inputs.outputs.build_key }}
@@ -258,17 +265,24 @@ jobs:
 
       - name: Qualify exact pair with mock and actual no-bot runtime
         timeout-minutes: 8
-        run: python3 tools/check_observability.py --botapi-image botapi-candidate:check --observer-image observer-candidate:check
+        env:
+          GATEWAY_IMAGE: ${{ steps.compose.outputs.gateway }}
+        run: python3 tools/check_observability.py --botapi-image botapi-candidate:check --observer-image observer-candidate:check --nginx-image "$GATEWAY_IMAGE"
       - name: Build downloads pair and qualify exact images
         env:
+          FILE_NGINX_IMAGE: ${{ steps.compose.outputs.gateway }}
           PYTHON_IMAGE: ${{ steps.inputs.outputs.python_image }}
         run: |
           docker build -f Dockerfile.downloads --build-arg "BUILD_FINGERPRINT=${{ steps.inputs.outputs.downloads_key }}" --build-arg "WRAPPER_REVISION=${{ github.sha }}" --build-arg "PYTHON_IMAGE=$PYTHON_IMAGE" -t downloads-candidate:check .
           python3 tools/check_file_contract.py --botapi-image botapi-candidate:check \
             --downloads-image downloads-candidate:check --report "$RUNNER_TEMP/file-report.json"
+      - name: Exercise default installation and backup restore
+        env:
+          GATEWAY_IMAGE: ${{ steps.compose.outputs.gateway }}
+        run: python3 tools/check_release_restore.py --image botapi-candidate:check --gateway-image "$GATEWAY_IMAGE"
       - name: Qualify patched production sender
         run: |
-          docker build --target sender-test --build-arg BOT_API_REVISION="${{ steps.inputs.outputs.bot_api_revision }}" --build-arg ALPINE_IMAGE="${{ steps.inputs.outputs.alpine_image }}" --build-arg APK_REFRESH_ID="${{ steps.inputs.outputs.apk_refresh_id }}" --build-arg BUILD_JOBS=1 -t sender-candidate:check .
+          docker buildx build --load --target sender-test --build-arg BOT_API_REVISION="${{ steps.inputs.outputs.bot_api_revision }}" --build-arg ALPINE_IMAGE="${{ steps.inputs.outputs.alpine_image }}" --build-arg APK_REFRESH_ID="${{ steps.inputs.outputs.apk_refresh_id }}" --build-arg BUILD_JOBS=1 -t sender-candidate:check .
           docker run --rm --network none sender-candidate:check
       - name: Build Pages before promotion
         uses: actions/jekyll-build-pages@v1
@@ -277,33 +291,23 @@ jobs:
           destination: ./.site-check
       - name: Check rendered docs and private exclusions
         run: python3 tools/check_docs.py .site-check
-      - name: Publish qualified architecture and exact bundle receipt
-        env:
-          IMAGE: ${{ steps.existing.outputs.image }}
-          KEY: ${{ steps.inputs.outputs.build_key }}
+      - name: Save qualified images for publication
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: |
-          python3 - <<'PY'
-          import json, os, subprocess
-          from pathlib import Path
-          def call(*args): return subprocess.check_output(args,text=True).strip()
-          inputs=json.loads((Path(os.environ['RUNNER_TEMP'])/'image-inputs.json').read_text())
-          assert inputs['build_key']==os.environ['KEY']
-          components={}
-          for role,local,tag in [('botapi','botapi-candidate:check','build-'),('observer','observer-candidate:check','observer-build-'),('downloads','downloads-candidate:check','downloads-build-')]:
-              image=call('docker','image','inspect','--format','{{.Id}}',local)
-              ref=os.environ['IMAGE']+':'+tag+os.environ['KEY']+'-${{ matrix.arch }}'
-              call('docker','tag',image,ref); call('docker','push',ref)
-              digest=json.loads(call('docker','buildx','imagetools','inspect',ref,'--format','{{json .Manifest}}'))['digest']
-              call('docker','pull',ref+'@'+digest)
-              assert call('docker','image','inspect','--format','{{.Id}}',ref+'@'+digest)==image
-              components[role]=os.environ['IMAGE']+'@'+digest
-          receipt=dict(architecture='${{ matrix.arch }}',sha=os.environ['GITHUB_SHA'],run_id=os.environ['GITHUB_RUN_ID'],inputs=inputs,components=components,native=True,qualified=True)
-          open('qualification.json','w').write(json.dumps(receipt,sort_keys=True))
-          PY
+          mkdir "$RUNNER_TEMP/native-bundle"
+          cp "$RUNNER_TEMP/image-inputs.json" "$RUNNER_TEMP/native-bundle/inputs.json"
+          for role in botapi observer downloads; do
+            docker tag "$role-candidate:check" "$role-candidate:${{ matrix.arch }}"
+          done
+          docker save --platform "$BUILD_PLATFORM" -o "$RUNNER_TEMP/native-bundle/images.tar" \
+            botapi-candidate:${{ matrix.arch }} observer-candidate:${{ matrix.arch }} downloads-candidate:${{ matrix.arch }}
       - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:
           name: native-qualification-${{ matrix.arch }}
-          path: qualification.json
+          path: ${{ runner.temp }}/native-bundle
+          retention-days: 2
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -312,6 +316,7 @@ jobs:
 
   promote:
     needs: [image, apk-refresh]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -322,10 +327,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           pattern: native-qualification-*
-          path: native-receipts
+          path: ${{ runner.temp }}/native-bundles
       - uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - run: python3 tools/multiarch_publish.py --receipts native-receipts --image "ghcr.io/${GITHUB_REPOSITORY,,}"
+      - run: python3 tools/multiarch_publish.py --bundles "$RUNNER_TEMP/native-bundles" --image "ghcr.io/${GITHUB_REPOSITORY,,}"

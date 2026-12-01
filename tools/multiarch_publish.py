@@ -1,5 +1,5 @@
 """Publish a qualified bundle and switch its Bot API release pointer last."""
-import argparse, hashlib, json, os, re, subprocess
+import argparse, hashlib, json, os, re, subprocess, tarfile
 from pathlib import Path
 from multiarch_verify import verify_index
 
@@ -22,12 +22,71 @@ def validate_pair(receipts,sha,run):
         shared=inputs
     return receipts
 
+def archive_images(path, arch, inputs):
+    roles = {f'{role}-candidate:{arch}': role for role in ('botapi', 'observer', 'downloads')}
+    configs = {}
+    with tarfile.open(path) as archive:
+        for entry in json.load(archive.extractfile('manifest.json')):
+            raw = archive.extractfile(entry['Config']).read()
+            config = json.loads(raw)
+            if config['os'] != 'linux' or config['architecture'] != arch:
+                raise ValueError('archived image platform mismatch')
+            for tag in entry['RepoTags']:
+                role = roles.get(tag)
+                if role is None or role in configs:
+                    raise ValueError('unexpected image in native archive')
+                labels = config['config']['Labels']
+                key = inputs['downloads_key'] if role == 'downloads' else inputs['build_key']
+                if (labels.get('io.tg-selfhost.build-key') != key
+                        or labels.get('org.opencontainers.image.revision') != inputs['wrapper_revision']):
+                    raise ValueError('archived image build identity mismatch')
+                configs[role] = 'sha256:' + hashlib.sha256(raw).hexdigest()
+    if set(configs) != set(roles.values()):
+        raise ValueError('incomplete native archive')
+    return configs
+
+
+def publish_native(directory, arch, image, sha, run):
+    inputs = json.loads((directory / 'inputs.json').read_text())
+    platform = 'linux/' + arch
+    key = inputs['build_key']
+    if (inputs['wrapper_revision'] != sha or inputs['platform'] != platform
+            or not re.fullmatch('[0-9a-f]{32}', key)):
+        raise ValueError('archive and release candidate differ')
+    archive = directory / 'images.tar'
+    configs = archive_images(archive, arch, inputs)
+    subprocess.run(['docker', 'load', '--platform', platform, '-i', str(archive)], check=True)
+    components = {}
+    for role, config_digest in configs.items():
+        prefix = '' if role == 'botapi' else role + '-'
+        tag = f'{image}:{prefix}build-{key}-{arch}'
+        subprocess.run(['docker', 'tag', f'{role}-candidate:{arch}', tag], check=True)
+        subprocess.run(['docker', 'push', '--platform', platform, tag], check=True)
+        pinned = image + '@' + inspect_digest(tag)
+        raw = subprocess.check_output([*IMAGETOOLS, 'inspect', '--raw', pinned], timeout=120)
+        if json.loads(raw)['config']['digest'] != config_digest:
+            raise ValueError('registry image differs from the native qualified image')
+        components[role] = pinned
+    return dict(architecture=arch, sha=sha, run_id=run, inputs=inputs, components=components,
+                native=True, qualified=True)
+
+
 def main():
-    p=argparse.ArgumentParser(); p.add_argument('--receipts',required=True); p.add_argument('--image',required=True)
-    args=p.parse_args()
-    if not re.fullmatch(r'ghcr.io/[a-z0-9_./-]+',args.image): raise ValueError('invalid repository')
-    receipts=[json.loads(path.read_text()) for path in Path(args.receipts).glob('**/qualification.json')]
-    validate_pair(receipts,os.environ['GITHUB_SHA'],os.environ['GITHUB_RUN_ID'])
+    parser = argparse.ArgumentParser()
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument('--receipts', type=Path)
+    source.add_argument('--bundles', type=Path)
+    parser.add_argument('--image', required=True)
+    args = parser.parse_args()
+    if not re.fullmatch(r'ghcr\.io/[a-z0-9_./-]+', args.image):
+        raise ValueError('invalid repository')
+    sha, run = os.environ['GITHUB_SHA'], os.environ['GITHUB_RUN_ID']
+    if args.bundles:
+        receipts = [publish_native(args.bundles / ('native-qualification-' + arch), arch,
+                                   args.image, sha, run) for arch in ('amd64', 'arm64')]
+    else:
+        receipts = [json.loads(path.read_text()) for path in args.receipts.glob('**/qualification.json')]
+    validate_pair(receipts, sha, run)
     promote(receipts, args.image)
 
 

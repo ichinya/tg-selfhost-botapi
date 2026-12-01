@@ -209,9 +209,13 @@ def image_gate(image,expected_key=None):
     if not re.search(r'Bot API [0-9]',version): raise GateFailure('candidate_version_control_missing')
     name='issue17-native-'+uuid.uuid4().hex[:12];created=False
     with tempfile.TemporaryDirectory(prefix=name) as directory:
-        root=Path(directory)
+        # Keep the host parent private. Inside the read-only fixture mount the
+        # synthetic inputs must be readable by the runtime UID after su-exec.
+        root=Path(directory) / 'inputs'
+        root.mkdir(mode=0o755)
+        root.chmod(0o755)
         for part,value in (('id',CASES['markers']['api_id']),('hash',CASES['markers']['api_hash'])):
-            (root/part).write_text(value);(root/part).chmod(0o600)
+            (root/part).write_text(value);(root/part).chmod(0o444)
         try:
             command(['docker','create','--name',name,'--label','io.tg-selfhost.issue17=synthetic','--network','none','--ulimit','core=0',
                 '--mount',f'type=bind,src={root},dst=/run/privacy,readonly','-e','TELEGRAM_API_ID_FILE=/run/privacy/id',

@@ -54,8 +54,9 @@ class DockerInspectTests(unittest.TestCase):
                'Gid: 2000 2000 2000 2000\nGroups: 2000 3000\n\nBOTAPI_STAT\n'
                '1 (telegram-bot-api) ' + '0 '*19 + '123\nBOTAPI_ARGV\n'
                '/usr/local/bin/telegram-bot-api\x00--dir=/state\x00')
-        with mock.patch.object(adapter, 'run', return_value=raw):
+        with mock.patch.object(adapter, 'run', return_value=raw) as run:
             process = adapter.process()
+            self.assertEqual(run.call_args.args[:4], ('exec', '--user', '1000:2000', 'fixture'))
         self.assertEqual(process[:3], (1000, 2000, (2000, 3000)))
         with mock.patch.object(adapter, 'run', return_value='1000\n2000\n2000 3000\n'):
             self.assertEqual(adapter.probe_user(process), [])

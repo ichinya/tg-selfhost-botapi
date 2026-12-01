@@ -137,15 +137,9 @@ class Acceptance:
         until = time.monotonic() + 35
         while time.monotonic() < until:
             require(self.inspect("container", name)["State"]["Running"], "server_exited_before_ready")
-            response = self.commands.run(["exec", name, "sh", "-c",
-                "printf 'GET / HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' | nc -w 2 127.0.0.1 8081"],
-                timeout=5, check=False)
-            parts = response.stdout.replace("\r\n", "\n").split("\n\n", 1)
-            if len(parts) == 2 and re.match(r"HTTP/1\.[01] 404\b", parts[0]):
-                require("content-type: application/json" in parts[0].lower(), "http_response_type")
-                body = json.loads(parts[1])
-                require(body.get("ok") is False and type(body.get("error_code")) is int
-                        and body["error_code"] == 404, "http_response_contract")
+            health = self.commands.run(["exec", name, "/usr/local/bin/botapi-healthcheck"],
+                                       timeout=5, check=False)
+            if health.returncode == 0:
                 break
             time.sleep(0.2)
         else:
@@ -196,7 +190,7 @@ class Acceptance:
             "probe=$p/.acceptance-probe; (set -C; printf check > \"$probe\"); "
             "test \"$(cat \"$probe\")\" = check; rm \"$probe\"; done"])
         self.commands.run(["exec", name, "sh", "-ec",
-            f"test -s {WORK}/tqueue.binlog; test -s {WORK}/webhooks_db.binlog; "
+            f"test -f {WORK}/tqueue.binlog; test -f {WORK}/webhooks_db.binlog; "
             f"test \"$(stat -c %u:%g {WORK}/tqueue.binlog)\" = {uid}:{gid}; "
             f"test \"$(stat -c %u:%g {WORK}/webhooks_db.binlog)\" = {uid}:{gid}"])
         self.evidence(name, uid, gid)

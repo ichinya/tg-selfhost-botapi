@@ -1,11 +1,16 @@
 import copy
+import hashlib
+import io
 import json
 import struct
 import subprocess
+import tarfile
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
-from multiarch_publish import ANNOTATION_PREFIX, promote, validate_pair
+from multiarch_publish import ANNOTATION_PREFIX, archive_images, promote, validate_pair
 from multiarch_verify import verify_elf
 class PairTests(unittest.TestCase):
     def test_exact_pair_and_rejections(self):
@@ -15,6 +20,31 @@ class PairTests(unittest.TestCase):
             bad=copy.deepcopy(pair)
             bad[1][change]={'sha':'b'*40,'native':False,'inputs':{'source':'other'},'components':{}}[change]
             with self.subTest(change=change),self.assertRaises(ValueError): validate_pair(bad,'a'*40,'1')
+
+    def test_archived_images_bind_exact_config_role_and_platform(self):
+        inputs = dict(wrapper_revision='a' * 40, build_key='b' * 32, downloads_key='c' * 32)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'images.tar'
+            expected = {}
+            with tarfile.open(path, 'w') as archive:
+                def add(name, raw):
+                    info = tarfile.TarInfo(name)
+                    info.size = len(raw)
+                    archive.addfile(info, io.BytesIO(raw))
+                entries = []
+                for role in ('botapi', 'observer', 'downloads'):
+                    labels = {'org.opencontainers.image.revision': inputs['wrapper_revision'],
+                              'io.tg-selfhost.build-key': inputs['downloads_key' if role == 'downloads' else 'build_key']}
+                    raw = json.dumps(dict(os='linux', architecture='arm64', config={'Labels': labels})).encode()
+                    add(role + '.json', raw)
+                    entries.append(dict(Config=role + '.json', RepoTags=[role + '-candidate:arm64']))
+                    expected[role] = 'sha256:' + hashlib.sha256(raw).hexdigest()
+                add('manifest.json', json.dumps(entries).encode())
+            self.assertEqual(archive_images(path, 'arm64', inputs), expected)
+            with self.assertRaisesRegex(ValueError, 'platform mismatch'):
+                archive_images(path, 'amd64', inputs)
+            with self.assertRaisesRegex(ValueError, 'build identity mismatch'):
+                archive_images(path, 'arm64', dict(inputs, downloads_key='wrong'))
 
     def test_native_elf_rejects_wrong_architecture(self):
         header = bytearray(64)

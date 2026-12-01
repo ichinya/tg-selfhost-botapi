@@ -46,6 +46,7 @@ def smoke(botapi_image, observer_image, nginx_image='nginx:alpine'):
         # The gateway must start even before either upstream resolves.
         stage = 'gateway-start'
         gateway=launch('gateway',['--network',network,'--network-alias','gateway','--mount',
+            'type=bind,src='+str(ROOT/'nginx-main.conf')+',dst=/etc/nginx/nginx.conf,readonly', '--mount',
             'type=bind,src='+str(ROOT/'nginx.conf')+',dst=/etc/nginx/conf.d/default.conf,readonly',
             '--mount', 'type=bind,src='+str(ROOT/'nginx.observability.conf')+',dst=/etc/nginx/conf.d/observability.conf,readonly'],nginx_image)
         stage = 'gateway-without-upstream'
