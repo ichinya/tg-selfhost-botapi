@@ -1,7 +1,8 @@
 #!/bin/sh
 set -eu
 
-# No core dump can be considered a public diagnostics artifact.
+# The Alpine entrypoint uses BusyBox ash, which supports the core dump limit.
+# shellcheck disable=SC3045
 ulimit -c 0
 privacy_verbosity() {
     case "$1" in 0|1|2|3) ;; *) echo 'Unsupported diagnostic verbosity (expected 0..3)' >&2; exit 1 ;; esac
@@ -62,7 +63,7 @@ temp=${TELEGRAM_TEMP_DIR:-}
 log=${TELEGRAM_LOG_FILE:-}
 if [ "$#" -gt 0 ]; then
     # Only directory/log flags are parsed. Long-form flags are required in split mode.
-    cli_files= cli_work= cli_temp= cli_log= seen=' '
+    cli_files='' cli_work='' cli_temp='' cli_log='' seen=' '
     pending=
     for argument in "$@"; do
         if [ -n "$pending" ]; then flag=$pending; value=$argument; pending=
@@ -81,7 +82,9 @@ if [ "$#" -gt 0 ]; then
     done
     [ -z "$pending" ] || storage_error
     if [ -n "$files$cli_files" ]; then
-        [ -n "$cli_files" ] && [ -n "$cli_work" ] && [ -n "$cli_temp" ] || storage_error
+        if [ -z "$cli_files" ] || [ -z "$cli_work" ] || [ -z "$cli_temp" ]; then
+            storage_error
+        fi
         for argument in "$@"; do case "$argument" in --*) ;; -*) storage_error ;; esac; done
         [ -z "$files" ] || [ "$files" = "$cli_files" ] || storage_error
         [ -z "$work" ] || [ "$work" = "$cli_work" ] || storage_error
@@ -126,6 +129,8 @@ prepare_root() {
     role=$2
     check_path "$path" "$role"
     if [ ! -e "$path" ]; then
+        # Ancestors follow the configured umask. Only the storage root uses 0700.
+        # shellcheck disable=SC2174
         mkdir -p -m 700 "$path" 2>/dev/null || { echo "Cannot create $role directory" >&2; exit 1; }
     fi
     [ -d "$path" ] || { echo "Invalid $role directory" >&2; exit 1; }
@@ -136,9 +141,9 @@ prepare_root() {
             echo "Cannot inspect $role directory" >&2; exit 1;
         }
         if [ -z "$entries" ]; then
-            chown 101:101 "$path" 2>/dev/null && chmod 700 "$path" 2>/dev/null || {
-                echo "Cannot initialize $role directory" >&2; exit 1;
-            }
+            if ! chown 101:101 "$path" 2>/dev/null || ! chmod 700 "$path" 2>/dev/null; then
+                echo "Cannot initialize $role directory" >&2; exit 1
+            fi
         fi
     fi
 }
@@ -209,15 +214,16 @@ load_secret() {
 load_secret TELEGRAM_API_ID
 load_secret TELEGRAM_API_HASH
 
-case "${TELEGRAM_HTTP_PORT:-8081}" in
+http_port=${TELEGRAM_HTTP_PORT:-8081}
+case "$http_port" in
     ''|0*|*[!0-9]*|8082|8090) echo 'Invalid or conflicting HTTP port' >&2; exit 1 ;;
 esac
-[ "${TELEGRAM_HTTP_PORT:-8081}" -ge 1 ] && [ "${TELEGRAM_HTTP_PORT:-8081}" -le 65535 ] || {
-    echo 'Invalid HTTP port' >&2; exit 1;
-}
+if [ "${#http_port}" -gt 5 ] || [ "$http_port" -gt 65535 ]; then
+    echo 'Invalid HTTP port' >&2; exit 1
+fi
 
 set -- "--dir=$TELEGRAM_WORK_DIR" "--temp-dir=$TELEGRAM_TEMP_DIR" \
-    "--http-port=${TELEGRAM_HTTP_PORT:-8081}"
+    "--http-port=$http_port"
 if [ -n "${TELEGRAM_FILES_DIR:-}" ]; then set -- "$@" "--files-dir=$TELEGRAM_FILES_DIR"; fi
 
 # Quoted argument arrays preserve spaces and never execute environment contents.

@@ -82,8 +82,14 @@ class Engine:
             if (value.get('cloud_not_before') != self.r.cloud_not_before or self.r.cloud_not_before is None
                     or value.get('cloud_availability_verified') is not True or value.get('queue_limitation_ack') is not True):
                 raise Stop('cloud_cooldown_evidence_required')
-        if kind == 'application_start' and kind not in s['checkpoints'] and value['observed_at'] < s['checkpoints']['target_verified']['time']:
-            raise Stop('application_start_predates_target_verification')
+        if (kind == 'endpoint_change' and kind not in s['checkpoints']
+                and value['observed_at'] < s['checkpoints']['target_verified']['time']):
+            raise Stop('endpoint_change_predates_target_verification')
+        # The endpoint change is recorded after target verification, and is immutable
+        # even for older journals that rewrote target_verified on every refresh.
+        if (kind == 'application_start' and kind not in s['checkpoints']
+                and value['observed_at'] < s['checkpoints']['endpoint_change']['time']):
+            raise Stop('application_start_predates_endpoint_change')
         if kind == 'quiescence' and self.r.action == 'preserve' and self.r.profile.get('mode') == 'full':
             self.original_profile_verified = (value.get('original_config_verified') is True
                 and value.get('profile_fingerprint') == s['plan']['profile_fingerprint'])
@@ -329,22 +335,28 @@ class Engine:
     def verify_target(self,s):
         info=snapshot_value(self.observe(self.r.target,'getWebhookInfo'))
         wanted='' if self.r.profile['mode']=='polling' else self.r.profile['url']
-        if info['url']!=wanted:
-            s['results']['webhook_configuration']='failed'
-            s['results']['migration_outcome']='partial'
-            self.j.save(s)
-            raise Stop('target_configuration_drift')
-        if self.r.profile.get('mode') == 'full':
+        full = self.r.profile.get('mode') == 'full'
+        reason = None
+        if info['url'] != wanted:
+            reason = 'target_configuration_drift'
+        elif full:
             for field in ('allowed_updates', 'max_connections', 'ip_address'):
                 if self.r.profile.get(field) is not None and info.get(field) != self.r.profile[field]:
-                    s['results']['webhook_configuration']='failed'
-                    self.j.save(s)
-                    raise Stop('target_configuration_drift')
-        if self.r.profile.get('mode') == 'full' and bool(info.get('has_custom_certificate')) != bool(self.r.profile['certificate_pem']):
-            raise Stop('target_certificate_drift')
-        s['results']['webhook_configuration']='confirmed'
-        self.j.checkpoint(s,'target_verified',canonical(info))
-        self.j.save(s)
+                    reason = 'target_configuration_drift'
+                    break
+            if bool(info.get('has_custom_certificate')) != bool(self.r.profile['certificate_pem']):
+                reason = 'target_certificate_drift'
+
+        receipt = canonical(info)
+        if reason:
+            s['results']['webhook_configuration'] = 'failed'
+            s['results']['migration_outcome'] = 'partial'
+            self.j.checkpoint(s, 'target_observed', receipt)
+            raise Stop(reason)
+
+        s['results']['webhook_configuration'] = 'confirmed'
+        checkpoint = 'target_observed' if 'target_verified' in s['checkpoints'] else 'target_verified'
+        self.j.checkpoint(s, checkpoint, receipt)
 
     def reconcile_unknown(self,s):
         from migration_reconcile import reconcile_allowed

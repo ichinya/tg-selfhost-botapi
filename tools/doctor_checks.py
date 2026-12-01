@@ -121,9 +121,13 @@ def settings_checks(env, prefix="target", explicit=False, defaults_known=True):
 
 def runtime_identity(container):
     state = container.get("State", {})
+    # Docker may enumerate mounts in a different order between inspect calls.
+    # Retain the complete mount records and all deployment-sensitive fields.
+    mounts = sorted(container.get("Mounts") or [], key=lambda mount: mount["Destination"])
     return (container.get("Id"), container.get("Image"), state.get("Pid"), state.get("StartedAt"), state.get("Running"),
-            container.get("RestartCount"), state.get("Health", {}).get("Status"), state.get("Restarting"), state.get("Paused"), state.get("Dead"), repr(container.get("Config")),
-            repr(container.get("HostConfig")), repr(container.get("Mounts")), repr(container.get("NetworkSettings")))
+            container.get("RestartCount"), state.get("Health", {}).get("Status"), state.get("Restarting"),
+            state.get("Paused"), state.get("Dead"), container.get("Config"), container.get("HostConfig"),
+            mounts, container.get("NetworkSettings"))
 
 
 def container_state(container):
@@ -575,7 +579,8 @@ def qualification_metadata_checks(image, prefix, *, apk=False):
                     required=False,severity='warning')]
     if architecture is not None and (image.get('Os')!='linux' or architecture not in ('amd64','arm64')):
         findings.append(check(prefix+'.platform','fail','unsupported_platform','Only qualified Linux amd64/arm64 candidates are supported.'))
-    revision=labels.get('org.opencontainers.image.revision')
+    # Legacy Bot API and companion images use the OCI revision for the wrapper.
+    revision=labels.get('io.tg-selfhost.wrapper-revision', labels.get('org.opencontainers.image.revision'))
     valid=isinstance(revision,str) and bool(re.fullmatch('[0-9a-f]{40}',revision))
     findings.append(check(prefix+'.wrapper_revision','pass' if valid else 'unknown','revision_present' if valid else 'revision_unverified',
                           'Wrapper revision metadata inspected; the actual image ID remains authoritative.',required=False,severity='warning'))

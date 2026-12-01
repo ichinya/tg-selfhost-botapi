@@ -18,7 +18,7 @@ secrets Compose являются bind mount и сохраняют права ф�
 docker compose -f docker-compose.yml -f docker-compose.secrets.yml up -d
 ```
 
-Для локальной сборки добавьте `-f docker-compose.build.yml` перед secrets-файлом.
+Для локальной сборки добавьте `-f docker-compose.build.yml` перед secrets-файлом. Для локальной сборки передавайте оба env-файла из [инструкции](getting-started.md).
 Overlay удаляет значения credentials из итогового окружения контейнера.
 Прежняя конфигурация через переменные окружения сохраняется.
 
@@ -142,7 +142,7 @@ non-root override и подготовленный `BOTAPI_MEDIA_SOURCE`.
 Для проверенной сборки:
 
 ```text
-BOTAPI_IMAGE=ghcr.io/ichinya/tg-selfhost-botapi:build-<key>
+BOTAPI_IMAGE=ghcr.io/ichinya/tg-selfhost-botapi@sha256:<qualified-index-digest>
 ```
 
 Вместо тега можно указать digest. Локальный build override использует образ
@@ -341,7 +341,7 @@ unknown, сумма выборки — нижняя граница, а не гл
 install -d -m 0700 .observability
 install -d -m 0755 .observability/runtime .observability/migration
 sudo install -d -o 101 -g 101 -m 0700 .observability/registry .observability/credentials
-docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d
 ```
 
 Observer делит только network namespace Bot API, работает как 101:101 с read-only

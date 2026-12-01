@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Explicit isolated Docker integration. Never runs during unittest discovery."""
+import argparse
 import contextlib
 import hashlib
 import io
@@ -15,7 +16,7 @@ import time
 import uuid
 
 import doctor
-from doctor_runtime import Runner, Budget, RunError, endpoint, STORAGE_METADATA, WRITE_PROBE, TRANSFER_METADATA, TARGET_DESTINATION
+from doctor_runtime import Runner, Budget, RunError, endpoint, PROCESS_COMMAND, STORAGE_METADATA, WRITE_PROBE, TRANSFER_METADATA, TARGET_DESTINATION
 
 FIXTURES = Path(__file__).resolve().parent / "doctor_fixtures"
 SECRET = "synthetic-doctor-credential"
@@ -61,9 +62,9 @@ def assert_commands(calls):
                     program = program[6:]
                 scripts = {STORAGE_METADATA, WRITE_PROBE, TRANSFER_METADATA, TARGET_DESTINATION,
                            'test -f "$1" && test -r "$1" && test -s "$1"',
-                           'readlink /proc/1/exe; cat /proc/1/status; printf "\\nDOCTOR_ARGV\\n"; cat /proc/1/cmdline',
                            'nginx -T 2>/dev/null', 'nginx -v 2>&1'}
-                if program != ["telegram-bot-api", "--version"] and not (len(program) >= 3 and program[:2] == ["sh", "-c"] and program[2] in scripts):
+                allowed_program = program in (["telegram-bot-api", "--version"], ["cat", "/proc/1/status"], ["sh", "-ec", PROCESS_COMMAND])
+                if not allowed_program and not (len(program) >= 3 and program[:2] == ["sh", "-c"] and program[2] in scripts):
                     raise AssertionError("unexpected container program")
         elif len(argv) < 3 or Path(argv[1]).name != "doctor_runtime.py" or argv[2] != "--http-worker":
             raise AssertionError("unexpected doctor subprocess")
@@ -98,6 +99,7 @@ class Harness:
         self.bases = {}
         self.built = False
         self.stage = "initialization"
+        self.reason_codes = []
 
     def command(self, argv):
         code, output = self.runner.run(argv)
@@ -135,9 +137,11 @@ class Harness:
         except (OSError, subprocess.SubprocessError):
             raise RuntimeError("synthetic project cleanup failed") from None
 
-    def run(self):
+    def run(self, safe_only=False):
         self.command(["docker", "version", "--format", "{{.Server.Version}}"])
         cases = []
+        report = {"kind": "synthetic_integration", "cases": cases,
+                  "actual_image_smoke": "NOTRUN", "production": "NOTRUN"}
         env_keys = ("DOCTOR_FIXTURE_IMAGE", "DOCTOR_PYTHON_IMAGE", "DOCTOR_NGINX_IMAGE", 'DOCTOR_OBSERVER_IMAGE')
         previous = {k: os.environ.get(k) for k in env_keys}
         signals = {}
@@ -147,6 +151,7 @@ class Harness:
             self.stage = "fixture-images"
             self.bases = {"python": self.pin(os.environ.get("DOCTOR_PYTHON_IMAGE", "python:3.13.5-alpine3.22")),
                           "nginx": self.pin(os.environ.get("DOCTOR_NGINX_IMAGE", "nginx:1.28.0-alpine3.21"))}
+            report["bases"] = self.bases
             os.environ.update(DOCTOR_FIXTURE_IMAGE=self.project + ":synthetic", DOCTOR_PYTHON_IMAGE=self.bases["python"], DOCTOR_NGINX_IMAGE=self.bases["nginx"])
             os.environ['DOCTOR_OBSERVER_IMAGE'] = self.project + ':observer'
             self.stage = "fixture-build"
@@ -169,22 +174,30 @@ class Harness:
                         path.write_text(json.dumps(override), encoding="utf-8")
                         files.append(str(path))
                         compose += ["-f", str(path)]
+                    self.stage = "case-" + name + "-startup"
                     self.command(compose + ["up", "-d", "--wait", "--wait-timeout", "30"])
+                    self.stage = "case-" + name + "-precheck"
                     before = self.snapshot()
                     argv = ["-p", self.project]
                     for file in files:
                         argv += ["-f", file]
+                    self.stage = "case-" + name + "-doctor"
                     result, code = run_case(argv + common + list(extra))
+                    self.stage = "case-" + name + "-verify"
                     after = self.snapshot()
                     if before != after:
                         raise AssertionError("synthetic sentinel changed")
                     if expected is not None and code != expected:
-                        reasons = [c["reason_code"] for c in result["checks"] if c["required"] and c["status"] != "PASS"]
-                        raise AssertionError(name + " unexpected result: " + ",".join(reasons))
+                        self.reason_codes = sorted({c["reason_code"] for c in result["checks"]
+                                                    if c["required"] and c["status"] != "PASS"
+                                                    and re.fullmatch(r"[a-z][a-z0-9_]{0,63}", c["reason_code"])})
+                        raise AssertionError("unexpected readiness result")
                     cases.append({"name": name, "exit_code": code, "verdict": result["readiness"]["verdict"]})
                     return argv
                 linux = sys.platform == "linux" and "docker desktop" not in json.loads(self.command(["docker", "info", "--format", "{{json .}}"])).get("OperatingSystem", "").lower()
                 argv = check("safe", expected=0 if linux else 3)
+                if safe_only:
+                    return report
                 check("no-write", extra=["--no-write-probe"], expected=3)
                 check("missing", {"services": {"botapi": {"environment": {"TELEGRAM_API_HASH": ""}}}}, expected=1)
                 unsafe = {"services": {"gateway": {"volumes": [
@@ -227,8 +240,7 @@ class Harness:
                 if any(json.loads(line) != "/" for line in raw.splitlines()):
                     raise AssertionError("a non-root synthetic HTTP request occurred")
                 self.snapshot()
-            return {"kind": "synthetic_integration", "bases": self.bases, "cases": cases,
-                    "actual_image_smoke": "NOTRUN", "production": "NOTRUN"}
+            return report
         finally:
             try:
                 for signum in signals:
@@ -247,9 +259,13 @@ class Harness:
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--safe-only", action="store_true", help="Run the baseline startup and readiness case")
+    args = parser.parse_args()
     harness = Harness()
     try:
-        print(json.dumps(harness.run(), indent=2))
-    except (Exception, KeyboardInterrupt):
-        print("Synthetic doctor integration failed at " + harness.stage, file=sys.stderr)
+        print(json.dumps(harness.run(safe_only=args.safe_only), indent=2))
+    except (Exception, KeyboardInterrupt) as exc:
+        reason = ", ".join(harness.reason_codes) or type(exc).__name__
+        print(f"Synthetic doctor integration failed at {harness.stage} ({reason})", file=sys.stderr)
         sys.exit(1)

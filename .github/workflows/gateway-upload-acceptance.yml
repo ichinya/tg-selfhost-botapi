@@ -7,9 +7,6 @@ on:
       - 'nginx-main.conf'
       - 'docker-compose*.yml'
       - 'tools/*gateway_upload*'
-      - 'tools/doctor*'
-      - 'tools/test_doctor*.py'
-      - 'tools/check_doctor.py'
       - 'docs/**'
       - 'CONTRIBUTING.md'
       - '.github/workflows/gateway-upload-acceptance.yml'
@@ -53,14 +50,19 @@ jobs:
 
   transport:
     if: >-
-      github.ref == 'refs/heads/main' &&
-      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+      github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main')
     needs: offline
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: ${{ fromJSON(github.event_name == 'pull_request' && '["quick"]' || '["quick","full","slow","storage"]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     env:
-      UPLOAD_PROJECT: issue4-${{ github.run_id }}-${{ github.run_attempt }}
-      UPLOAD_REPORT: /tmp/issue4-${{ github.run_id }}-${{ github.run_attempt }}-report.json
+      UPLOAD_PROFILE: ${{ matrix.profile }}
+      UPLOAD_PROJECT: issue4-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.profile }}
+      UPLOAD_REPORT: /tmp/issue4-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.profile }}-report.json
     steps:
       - uses: actions/checkout@v7
       - name: Export candidate and initialize unrun report
@@ -72,19 +74,19 @@ jobs:
           from pathlib import Path
           Path(os.environ['UPLOAD_REPORT']).write_text(json.dumps({
               'status': 'NOTRUN', 'cleanup': 'NOTRUN', 'scenarios': [],
-              'revision': '${{ github.sha }}', 'project': os.environ['UPLOAD_PROJECT']
+              'revision': os.environ['GITHUB_SHA'], 'project': os.environ['UPLOAD_PROJECT'],
+              'profile': os.environ['UPLOAD_PROFILE']
           }))
           PY
-      - name: Isolated doctor synthetic runtime
-        timeout-minutes: 12
-        working-directory: ${{ runner.temp }}/issue4-candidate
-        run: timeout 660 python3 tools/check_doctor.py
-      - name: Complete transport matrix (real pauses and full sizes)
+      - name: Run transport profile on its own runner
         timeout-minutes: 47
         working-directory: ${{ runner.temp }}/issue4-candidate
+        env:
+          TMPDIR: ${{ runner.temp }}
         run: |
+          df -Pk "$TMPDIR" "$(docker info --format '{{.DockerRootDir}}')"
           timeout --signal=TERM --kill-after=30 2700 python3 tools/check_gateway_uploads.py \
-            --profile all --revision '${{ github.sha }}' \
+            --profile "$UPLOAD_PROFILE" --revision "$GITHUB_SHA" \
             --project "$UPLOAD_PROJECT" --report "$UPLOAD_REPORT"
       - name: Always clean exact owner label and validate report
         if: always()
@@ -119,11 +121,13 @@ jobs:
           sys.path.insert(0, os.environ['RUNNER_TEMP'] + '/issue4-candidate/tools')
           try:
               from check_gateway_uploads import inventory
-              required = inventory('all')
+              required = inventory(os.environ['UPLOAD_PROFILE'])
           except ImportError:
               required = []
           names = [row['name'] for row in scenarios]
           valid = (not errors and report.get('status') == 'PASS' and report.get('cleanup') == 'PASS'
+                   and report.get('profile') == os.environ['UPLOAD_PROFILE']
+                   and report.get('project') == project and report.get('revision') == os.environ['GITHUB_SHA']
                    and required and expected == required and len(names) == len(set(names)) and set(names) == set(expected)
                    and all(row.get('status') == 'PASS' for row in scenarios))
           if not valid:
@@ -136,7 +140,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: gateway-upload-${{ github.run_id }}-${{ github.run_attempt }}
+          name: gateway-upload-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.profile }}
           path: ${{ env.UPLOAD_REPORT }}
           if-no-files-found: error
           retention-days: 7

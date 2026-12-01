@@ -215,6 +215,34 @@ def source_hashes():
             for name in sorted(set(RECIPE + DOWNLOADS_RECIPE))}
 
 
+def check_candidate_help(image, env):
+    marker = 'FILE_CONTRACT_SAMPLE'
+    run = ['docker', 'run', '--rm', '--network', 'none',
+           '-e', 'TELEGRAM_API_ID=12345', '-e', 'TELEGRAM_API_HASH=' + marker]
+    help_text = command(run + [image, '--help'], env, include_stderr=True)
+    if (not help_text.startswith('Usage: telegram-bot-api ')
+            or '--files-dir=<arg>' not in help_text or marker in help_text):
+        raise ValueError('candidate help unavailable or contains caller data')
+    if command(run + [image, '-h'], env, include_stderr=True) != help_text:
+        raise ValueError('short help differs from long help')
+
+    # Invoke the packaged binary with a caller-provided program name.
+    binary = run + ['--entrypoint', 'sh', image, '-c',
+                    'exec -a "$0" /usr/local/bin/telegram-bot-api "$@"', marker]
+    if command(binary + ['--help'], env, include_stderr=True) != help_text:
+        raise ValueError('caller-controlled program name changes public help')
+    mixed = command(binary + ['--help', '--api-hash=' + marker], env, include_stderr=True)
+    if marker in mixed or 'Usage:' in mixed:
+        raise ValueError('mixed arguments bypass diagnostic redaction')
+    try:
+        command(binary + ['--' + marker], env, include_stderr=True)
+    except subprocess.CalledProcessError as exc:
+        error = (exc.stdout or '') + (exc.stderr or '')
+        if exc.returncode == 1 and marker not in error and 'Usage:' not in error:
+            return
+    raise ValueError('invalid argument did not receive a redacted error')
+
+
 def exercise(botapi_image, downloads_image, report):
     if not botapi_image or not downloads_image:
         raise NotRun('exact Bot API and downloads images are required')
@@ -260,6 +288,9 @@ def exercise(botapi_image, downloads_image, report):
     if entrypoint_hash != report['source_sha256']['docker-entrypoint.sh']:
         raise ValueError('Bot API entrypoint does not contain this candidate')
     report['packaged_sources'] = 'PASS'
+    report['candidate_help'] = 'FAIL'
+    check_candidate_help(botapi_image, env)
+    report['candidate_help'] = 'PASS'
     with tempfile.TemporaryDirectory(prefix=project) as directory:
         context = Path(directory)
         files = ['tools/file_access.py', 'tools/file_contract.py', 'tools/download_server.py',
@@ -273,7 +304,20 @@ def exercise(botapi_image, downloads_image, report):
         try:
             command(['docker', 'build', '-t', env['FILE_FIXTURE_IMAGE'], str(context)], env, timeout=300)
             def once(service, *args):
-                output = command(compose + ['run', '--rm', '--no-deps', service, *args], env, timeout=120)
+                try:
+                    output = command(compose + ['run', '--rm', '--no-deps', service, *args], env, timeout=120)
+                except subprocess.CalledProcessError as exc:
+                    report['failed_fixture'] = service
+                    report['fixture_exit_code'] = exc.returncode
+                    for line in (exc.stdout or '').splitlines():
+                        try:
+                            detail = json.loads(line)
+                        except ValueError:
+                            continue
+                        if (isinstance(detail, dict) and detail.get('status') == 'FAIL'
+                                and type(detail.get('fixture_line')) is int):
+                            report['fixture_line'] = detail['fixture_line']
+                    raise
                 lines = [line for line in output.splitlines() if line.startswith('{')]
                 if not lines or json.loads(lines[-1]).get('status') != 'PASS':
                     raise ValueError('missing fixture evidence')
@@ -291,13 +335,13 @@ def exercise(botapi_image, downloads_image, report):
                 "import os; s=open('/proc/1/status').read(); n=int(next(l.split()[1] for l in s.splitlines() if l.startswith('VmRSS:'))); assert n<131072; assert len(os.listdir('/proc/1/fd'))<32"], env)
             report['resources'] = 'PASS'
             report['synthetic'] = 'PASS'
-            help_text = command(compose + ['run', '--rm', '--no-deps', 'actual', '--help'], env, include_stderr=True)
-            if '--files-dir' not in help_text: raise ValueError('candidate lacks files-dir')
             command(compose + ['up', '-d', 'actual'], env)
+            # Docker initially copies the image directory mode (0770) into this
+            # empty volume. The root entrypoint initializes empty roots to 0700.
             probe = ('test "$(awk \'/^Uid:/ {print $3}\' /proc/1/status)" = 101 && '
                      'test "$(awk \'/^Gid:/ {print $3}\' /proc/1/status)" = 101 && '
                      'test "$(stat -c %u:%g /var/lib/telegram-bot-api-files)" = 101:101 && '
-                     'test "$(stat -c %a /var/lib/telegram-bot-api-files)" = 770 && '
+                     'test "$(stat -c %a /var/lib/telegram-bot-api-files)" = 700 && '
                      'tr \'\\0\' \'\\n\' </proc/1/cmdline | grep -qx -- --files-dir=/var/lib/telegram-bot-api-files')
             for attempt in range(30):
                 try:
@@ -305,7 +349,10 @@ def exercise(botapi_image, downloads_image, report):
                     break
                 except subprocess.CalledProcessError:
                     time.sleep(0.25)
-            else: raise ValueError('actual startup not verified')
+            else:
+                report['actual_startup'] = 'FAIL'
+                report['failed_fixture'] = 'actual'
+                raise ValueError('actual startup not verified')
             for service, role in (('actual', 'botapi'), ('downloads', 'downloads')):
                 identifier = command(compose + ['ps', '-q', service], env).strip()
                 metadata = json.loads(command(['docker', 'inspect', identifier], env))[0]

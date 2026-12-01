@@ -12,7 +12,7 @@ services:
     entrypoint: [python, /app/examples/files/local_reader.py]
     environment:
       BOT_TOKEN_FILE: /run/secrets/bot-token
-      BOTAPI_ENDPOINT: http://botapi:8081
+      BOTAPI_ENDPOINT: http://gateway:80
       BOT_MEDIA_ROOT: /var/lib/telegram-bot-api-files
       BOT_ROOT: ${BOT_A_ROOT:?Set the exact absolute getFile bot root}
       BOT_TEST_DC: ${BOT_TEST_DC:-false}

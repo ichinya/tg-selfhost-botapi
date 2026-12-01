@@ -64,6 +64,18 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(runtime_identity({"State": {"Health": {"Status": "healthy", "Log": [1]}}}),
                          runtime_identity({"State": {"Health": {"Status": "healthy", "Log": [2]}}}))
 
+    def test_inspect_mount_order_and_mapping_order_do_not_change_deployment(self):
+        config = {"Image": "botapi", "Cmd": ["--local", "--http-port=8081"]}
+        mounts = [{"Destination": "/state", "Source": "/a", "RW": True},
+                  {"Destination": "/config", "Source": "/b", "RW": False}]
+        first = runtime_identity({"Mounts": mounts, "Config": config})
+        self.assertEqual(first, runtime_identity({"Mounts": list(reversed(mounts)),
+                                                  "Config": dict(reversed(config.items()))}))
+        for modification in ({"Source": "/new"}, {"RW": False}, {"Destination": "/other"}):
+            self.assertNotEqual(first, runtime_identity({"Mounts": [dict(mounts[0], **modification), mounts[1]],
+                                                         "Config": config}))
+        self.assertNotEqual(first, runtime_identity({"Mounts": mounts, "Config": dict(config, Cmd=["--version"])}))
+
     def test_unexpected_runtime_configuration_and_label_selection(self):
         from doctor_mock import StackRunner
         for condition in ("extra_env", "extra_mount", "extra_port", "oneoff", "wrong_project"):

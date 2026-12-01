@@ -107,7 +107,14 @@ class CloudReadiness:
         self.client, self.key = client, key
 
     def check(self, endpoint):
-        if normalize_endpoint(endpoint) != 'https://api.telegram.org' or not protocol_ok(self.client.request(endpoint)):
+        if normalize_endpoint(endpoint) != 'https://api.telegram.org':
+            raise ValueError('official cloud endpoint required')
+        result = self.client.request('https://api.telegram.org')
+        # Telegram's TLS front end redirects its root to its own documentation.
+        # Inspect the original response only. Local deployments still require the JSON 404.
+        docs_redirect = (result.status == 302 and result.location == 'https://core.telegram.org/bots'
+                         and result.content_type.split(';', 1)[0].strip().lower() == 'text/html')
+        if not (docs_redirect or protocol_ok(result)):
             raise ValueError('official cloud protocol probe failed')
         return fingerprint(self.key, canonical({'role':'official_cloud','endpoint':'https://api.telegram.org','local_mode':False}))
 
@@ -144,7 +151,18 @@ class DockerEvidence:
 
     def process(self):
         """Observe PID 1 without exposing argv or paths in diagnostics."""
-        raw = self.run('exec', self.container, 'sh', '-c',
+        # Default Docker exec starts as root, while the entrypoint runs the
+        # server as UID 101. Without CAP_SYS_PTRACE only the server's own
+        # identity can follow /proc/1/exe on a rootful Linux Engine.
+        status = self.run('exec', self.container, 'cat', '/proc/1/status')
+        import re
+        ids = []
+        for field in ('Uid', 'Gid'):
+            match = re.search(rf'^{field}:[ \t]+([0-9]+)(?:[ \t]+\1){{3}}[ \t]*$', status, re.M)
+            if not match or (field == 'Uid' and int(match[1]) == 0):
+                raise ValueError('managed server process identity unverified')
+            ids.append(int(match[1]))
+        raw = self.run('exec', '--user', f'{ids[0]}:{ids[1]}', self.container, 'sh', '-c',
                        'readlink /proc/1/exe; cat /proc/1/status; printf "\\nBOTAPI_STAT\\n"; cat /proc/1/stat; printf "\\nBOTAPI_ARGV\\n"; cat /proc/1/cmdline')
         try:
             head, tail = raw.split('\nBOTAPI_STAT\n', 1)
@@ -168,7 +186,7 @@ class DockerEvidence:
             if not args or PurePosixPath(args[0]).name != 'telegram-bot-api':
                 raise ValueError
             u, g = int(uid[0]), int(gid[0])
-            if u == 0:
+            if [u, g] != ids:
                 raise ValueError
             return (u, g, tuple(sorted({int(x) for x in groups} | {g})), start, tuple(args))
         except (ValueError, KeyError, IndexError):

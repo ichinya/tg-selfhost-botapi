@@ -77,6 +77,8 @@ services:
   tls:
     <<: *bounds
     image: ${FILE_NGINX_IMAGE:?Pinned fixture nginx image required}
+    depends_on:
+      - downloads
     volumes:
       - ${FIXTURE_TLS_CONFIG}:/etc/nginx/conf.d/default.conf:ro
       - tls:/tls:ro
@@ -91,6 +93,14 @@ services:
     user: '101:101'
     network_mode: none
     command: [kernel]
+    environment:
+      FILE_ACCESS_BIND_TEST: /run/secrets/kernel-probe
+    volumes:
+      - type: volume
+        source: secret
+        target: /run/secrets/kernel-probe
+        read_only: true
+        volume: {subpath: kernel-probe}
   mountcheck:
     <<: *bounds
     image: ${FILE_FIXTURE_IMAGE}

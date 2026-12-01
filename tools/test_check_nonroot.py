@@ -13,18 +13,22 @@ class RunnerTests(unittest.TestCase):
     def test_workflow_gates_publication_for_new_and_reused_images(self):
         workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/image.yml").read_text(encoding="utf-8")
         gate = workflow.index("- name: Qualify non-root storage before publication")
-        publish = workflow.index("- name: Publish qualified architecture and exact bundle receipt")
+        export = workflow.index("- name: Save qualified images for publication")
+        publish = workflow.index("  promote:")
         self.assertLess(workflow.index("- name: Load existing immutable candidate"), gate)
-        self.assertLess(gate, publish)
-        self.assertNotIn("        if:", workflow[gate:publish])
-        self.assertIn('tools/check_nonroot.py --image "$candidate_id"', workflow[gate:publish])
-        section = workflow[gate:publish]
-        self.assertLess(section.index('chmod +x tools/fixtures/migration/fake-bot-api.sh'),
-                        section.index('python3 tools/check_migration_volumes.py'))
-        publication = workflow[publish:]
-        self.assertIn("assert call('docker','image','inspect','--format','{{.Id}}',ref+'@'+digest)==image", publication)
-        self.assertIn('needs: [image, apk-refresh]', publication)
-        self.assertIn('tools/multiarch_publish.py', publication)
+        self.assertLess(gate, export)
+        native = workflow[workflow.index('  image:'):export]
+        self.assertIn('actions/jekyll-build-pages', workflow[:workflow.index('  apk-refresh:')])
+        self.assertNotIn('actions/jekyll-build-pages', native)
+        self.assertNotIn('packages: write', native)
+        self.assertNotIn('    if:', native[:native.index('    strategy:')])
+        self.assertIn('tools/check_nonroot.py --image "$candidate_id"', native)
+        self.assertIn('python3 tools/check_release_restore.py', native)
+        self.assertIn('docker save --platform', workflow[export:publish])
+        self.assertIn('needs: [image, apk-refresh]', workflow[publish:])
+        self.assertIn("if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'", workflow[publish:])
+        self.assertIn('packages: write', workflow[publish:])
+        self.assertIn('tools/multiarch_publish.py --bundles', workflow[publish:])
 
     def test_numeric_identity_is_required(self):
         self.assertEqual((1000, 2000), identity("1000:2000"))
@@ -108,9 +112,8 @@ class RunnerTests(unittest.TestCase):
     def test_supplementary_groups_are_checked_in_process_status(self):
         gate = Acceptance('candidate', Mock())
         gate.inspect = Mock(return_value={'State': {'Running': True}})
-        response = 'HTTP/1.1 404 Not Found\nContent-Type: application/json\n\n{"ok":false,"error_code":404}'
         status = 'Uid:\t1000 1000 1000 1000\nGid:\t2000 2000 2000 2000\nGroups:\t2000 3000\n'
-        outputs = (response, status, 'telegram-bot-ap\n')
+        outputs = ('', status, 'telegram-bot-ap\n')
         gate.commands.run.side_effect = [subprocess.CompletedProcess([], 0, s, '') for s in outputs]
         self.assertEqual(status, gate.wait_ready('own', 1000, 2000, supplementary=(3000,)))
         gate.commands.run.side_effect = [subprocess.CompletedProcess([], 0, s, '') for s in outputs]
@@ -122,13 +125,13 @@ class RunnerTests(unittest.TestCase):
         gate = Acceptance("candidate", commands)
         gate.inspect = Mock(return_value={"State": {"Running": True}})
         status = "Uid:\t1000\t1000\t1000\t1000\nGid:\t2000\t2000\t2000\t2000\nGroups:\t2000\n"
-        response = 'HTTP/1.1 404 Not Found\nContent-Type: application/json\n\n{"ok":false,"error_code":404}'
         commands.run.side_effect = [subprocess.CompletedProcess([], 0, output, "")
-                                    for output in (response, status, "telegram-bot-ap\n")]
+                                    for output in ('', status, "telegram-bot-ap\n")]
         self.assertEqual(status, gate.wait_ready("own", 1000, 2000))
+        self.assertEqual(commands.run.call_args_list[0].args[0], ['exec', 'own', '/usr/local/bin/botapi-healthcheck'])
         self.assertTrue(any("/proc/1/status" in call.args[0] for call in commands.run.call_args_list))
         commands.run.side_effect = [subprocess.CompletedProcess([], 0, output, "")
-                                    for output in (response, status.replace("1000", "0"))]
+                                    for output in ('', status.replace("1000", "0"))]
         with self.assertRaisesRegex(CheckError, "server_identity_mismatch"):
             gate.wait_ready("own", 1000, 2000)
 

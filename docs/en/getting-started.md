@@ -44,7 +44,7 @@ docker compose -f docker-compose.yml -f docker-compose.nonroot.yml -f docker-com
   -f docker-compose.downloads.yml up -d
 ```
 
-For a local Bot API build insert `-f docker-compose.build.yml` immediately after
+For each local build below, generate the build environment as shown under Start and pass `--env-file .env --env-file "$build_env"`. For a local Bot API build insert `-f docker-compose.build.yml` immediately after
 the base file and use `up -d --build`. Build the downloads image separately with
 `docker build -f Dockerfile.downloads -t downloads-candidate:check .`; set
 `DOWNLOADS_IMAGE` only to a candidate qualified by the file gate. API port is
@@ -161,13 +161,15 @@ files reside within the media backing, not `TELEGRAM_TEMP_DIR`; the writer's
 primary group survives a same-filesystem rename. The reader gets no Docker socket
 or mount privileges. This test does not prove an actual Telegram download.
 
-Before the first GHCR publication, build locally:
+To build locally from the committed checkout, generate the reviewed build arguments:
 
 ```sh
-docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+build_env=$(mktemp)
+python3 tools/image_inputs.py --build-env "$build_env" >/dev/null &&
+  docker compose --env-file .env --env-file "$build_env" -f docker-compose.yml -f docker-compose.build.yml up -d --build
 ```
 
-Once a published image is available:
+To install from GHCR:
 
 ```sh
 docker compose pull
@@ -263,18 +265,34 @@ Neither depth authenticates a bot or confirms Telegram connectivity/delivery.
 the observer scheduler and is not available through the management gateway.
 
 ### VPS verification runbook
-The project registry is GHCR. Public pulls may be anonymous; optional Docker Hub login addresses that registry's access/rate limits and does not move the project image. For login use a credential store or `--password-stdin`; distinguish unauthorized, rate limit and network failures.
-Select a qualified immutable image digest privately as BOTAPI_IMAGE and record the exact ordered Compose overrides. On the target host record `docker version`, `docker compose version`, then run `docker compose config --quiet`, `docker compose pull`, `docker compose up -d` and inspect image IDs, health and published listeners. Optional local builds use the reviewed source/base inputs and APK refresh ID; a successful local build is not a qualified release.
-Base ports: Bot API 8081 inside, gateway 18080 on host loopback. Management 18081 exists only with the explicit observability overlay; downloads uses its separate contract. The Compose bundle fixes the internal API port at 8081. Direct binary deployments may change it only with coordinated gateway/download upstream changes.
-Check readiness without bot tokens. Retain only safe version/image/network metadata. VPS pull/build/run and real Telegram delivery remain separate NOTRUN gates until actually executed.
+
+The Bot API image is hosted on GHCR. Try anonymous pulls for public images. For `unauthorized`, check the image name and package access at that registry. If Docker Hub rate-limits a pull (HTTP 429), use `docker login` or read a token from a private file over stdin. For DNS, TLS or timeout errors, check registry connectivity from the VPS.
+
+```sh
+docker login --username "$DOCKERHUB_USER" --password-stdin < "$DOCKERHUB_TOKEN_FILE"
+```
+
+Pin the chosen release digest in `BOTAPI_IMAGE` and fill in `.env`. Run the following on the target host. If you enabled overlays, use the same files in the same order throughout.
+
+```sh
+docker version
+docker compose version
+docker compose config --format json | python3 tools/check_compose_models.py --check-credentials &&
+  docker compose pull &&
+  docker compose up -d --wait --wait-timeout 180 &&
+  docker inspect "$(docker compose ps -q botapi)" | jq -r '.[] | [.State.Health.Status, .Image] | @tsv' &&
+  docker compose port gateway 80
+(
+  set -e
+  body=$(mktemp)
+  trap 'rm -f "$body"' EXIT
+  code=$(curl --noproxy '*' --silent --show-error --max-time 5 --output "$body" --write-out '%{http_code}' http://127.0.0.1:18080/)
+  test "$code" = 404 && jq -e '.ok == false and .error_code == 404' "$body"
+)
+```
+
+Expect `healthy`, an image ID, `127.0.0.1:18080` and `true`. For a source installation use the local build procedure above and repeat the same readiness checks. The root request requires no bot token.
 
 ### Three deployment profiles
-Sibling #15's untracked examples/profiles layout is superseded for this candidate: reuse the shipped examples/files and accepted handler, avoiding a competing ingress/credential contract.
 
-| Application | API and file access | Boundary | Verification |
-| --- | --- | --- | --- |
-| Host-local | loopback :18080; per-bot RO media mapping and examples/files/local_reader.py | matching numeric UID/GID, dedicated media only | existing file fixture + local reader |
-| Co-located Docker | gateway:80; examples/files/compose.local.yml and per-bot RO mount | no state mount, shared numeric permissions | merged Compose + exact-image file fixture |
-| Remote | protected HTTPS ingress; examples/files/remote_client.py POST download | independent download credential, TLS verification, no shared server pathname | existing authenticated/TLS file fixture |
-
-All use the same base/nonroot/files overrides in documented order; secrets overlay is last when enabled. Native platform/kernel qualification is required before claiming support. Config validation alone does not establish startup or file access.
+[Host, Docker and remote HTTPS deployments](https://github.com/ichinya/tg-selfhost-botapi/blob/main/examples/files/README.md#deployment-profiles)

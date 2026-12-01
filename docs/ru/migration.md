@@ -29,7 +29,10 @@ Plan резервирует operation и проверяет token-free infrastru
 ```sh
 python3 tools/migration_cli.py apply --operation example --confirm-digest "$REVIEWED_DIGEST" --quiescence-file /private/quiescence.json
 python3 tools/migration_cli.py status --operation example
-python3 tools/migration_cli.py resume --operation example --quiescence-file /private/quiescence.json --endpoint-change-file /private/endpoint.json --application-start-file /private/start.json
+# При остановленном приложении поменяйте endpoint и получите endpoint.json.
+python3 tools/migration_cli.py resume --operation example --endpoint-change-file /private/endpoint.json
+# После регистрации смены endpoint запустите приложение и получите start.json.
+python3 tools/migration_cli.py resume --operation example --application-start-file /private/start.json
 ```
 
 Endpoint/start receipts получают после соответствующих checkpoints, без предварительной подписи. Для local-to-local передайте `--state-transfer-file` после confirmed close и остановленного переноса. Изменённые входы требуют новый plan; явно supersede можно только untouched plan. Status/export работают offline с сохранённым state; `status --refresh` — явный phase-aware сетевой запрос.
@@ -46,6 +49,8 @@ Endpoint/start receipts получают после соответствующи
 Выберите `--direction` явно. local_to_cloud требует `--target-local-mode false --queue-limitation-ack`; cooldown подтверждается независимо. close/logOut могут отказать из-за upstream timing rules. Перенос per-bot state отличается от media mapping; общие binlogs нельзя копировать в другой активный сервер. Оба безопасных файловых контракта сохраняются, см. [конфигурацию](configuration.html).
 
 Actions: preserve, set, polling. Пустой URL не выбирает polling. set требует URL; polling выполняет target deleteWebhook и проверяет пустой URL. Drop по умолчанию false; source delete всегда false. Явный drop относится только к target_configure и не повторяется вслепую после UNKNOWN. Full и URL-only profiles имеют разные гарантии.
+
+Для облака проверяется TLS-ответ корня официального API. Проверка распознаёт редирект на документацию Telegram и не переходит по нему. От локального сервера требуется ответ Bot API JSON 404.
 
 ## Helper
 

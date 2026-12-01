@@ -1,11 +1,16 @@
 import copy
+import hashlib
+import io
 import json
 import struct
 import subprocess
+import tarfile
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
-from multiarch_publish import ANNOTATION_PREFIX, promote, validate_pair
+from multiarch_publish import ANNOTATION_PREFIX, archive_images, promote, validate_pair
 from multiarch_verify import verify_elf
 class PairTests(unittest.TestCase):
     def test_exact_pair_and_rejections(self):
@@ -15,6 +20,36 @@ class PairTests(unittest.TestCase):
             bad=copy.deepcopy(pair)
             bad[1][change]={'sha':'b'*40,'native':False,'inputs':{'source':'other'},'components':{}}[change]
             with self.subTest(change=change),self.assertRaises(ValueError): validate_pair(bad,'a'*40,'1')
+
+    def test_archived_images_bind_exact_config_role_and_platform(self):
+        inputs = dict(wrapper_revision='a' * 40, build_key='b' * 32, downloads_key='c' * 32,
+                      bot_api_revision='e' * 40, bot_api_version='10.3')
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'images.tar'
+            expected = {}
+            with tarfile.open(path, 'w') as archive:
+                def add(name, raw):
+                    info = tarfile.TarInfo(name)
+                    info.size = len(raw)
+                    archive.addfile(info, io.BytesIO(raw))
+                entries = []
+                for role in ('botapi', 'observer', 'downloads'):
+                    labels = {'org.opencontainers.image.revision': inputs['wrapper_revision'],
+                              'io.tg-selfhost.build-key': inputs['downloads_key' if role == 'downloads' else 'build_key']}
+                    if role == 'botapi':
+                        labels.update({'org.opencontainers.image.revision': inputs['bot_api_revision'],
+                                       'org.opencontainers.image.version': inputs['bot_api_version'],
+                                       'io.tg-selfhost.wrapper-revision': inputs['wrapper_revision']})
+                    raw = json.dumps(dict(os='linux', architecture='arm64', config={'Labels': labels})).encode()
+                    add(role + '.json', raw)
+                    entries.append(dict(Config=role + '.json', RepoTags=[role + '-candidate:arm64']))
+                    expected[role] = 'sha256:' + hashlib.sha256(raw).hexdigest()
+                add('manifest.json', json.dumps(entries).encode())
+            self.assertEqual(archive_images(path, 'arm64', inputs), expected)
+            with self.assertRaisesRegex(ValueError, 'platform mismatch'):
+                archive_images(path, 'amd64', inputs)
+            with self.assertRaisesRegex(ValueError, 'build identity mismatch'):
+                archive_images(path, 'arm64', dict(inputs, downloads_key='wrong'))
 
     def test_native_elf_rejects_wrong_architecture(self):
         header = bytearray(64)
@@ -56,23 +91,41 @@ class PairTests(unittest.TestCase):
 
     def test_latest_switch_requires_verified_companions(self):
         image, receipts, index = self.release_fixture()
+        index['mediaType'] = 'application/vnd.docker.distribution.manifest.list.v2+json'
+        for child in index['manifests']:
+            child['mediaType'] = 'application/vnd.docker.distribution.manifest.v2+json'
         observer_alias = image + ':observer-latest'
-        downloads_alias = image + '-downloads:latest'
+        downloads_alias = image + ':downloads-latest'
         latest = image + ':latest'
         observer_ref = image + '@sha256:' + '1' * 64
-        downloads_ref = image + '-downloads@sha256:' + '2' * 64
+        downloads_ref = image + '@sha256:' + '2' * 64
         botapi_ref = image + '@sha256:' + '3' * 64
         expected_annotations = {ANNOTATION_PREFIX + 'observer': observer_ref,
                                 ANNOTATION_PREFIX + 'downloads': downloads_ref}
 
-        for fail_alias in (downloads_alias, None):
+        for fail_alias in ('denied-public-downloads', downloads_alias, None):
             previous_ref = image + '@sha256:' + '0' * 64
             tags = {latest: previous_ref}
             indexes = {}
             alias_updates = []
 
             def buildx(command, **kwargs):
-                if command[3] == 'inspect':
+                if command[:2] == ['oras', 'cp']:
+                    self.assertEqual(Path(kwargs['env']['DOCKER_CONFIG']) / 'config.json', Path(command[3]))
+                    self.assertEqual(json.loads(Path(command[3]).read_text()), {})
+                    self.assertEqual(command[-2].split('@')[0], image)
+                    self.assertFalse(alias_updates)
+                    if fail_alias == 'denied-public-downloads' and command[-2] == downloads_ref:
+                        raise subprocess.CalledProcessError(1, command)
+                    stdout = ''
+                elif command[0] == 'oras':
+                    published = json.loads(kwargs['input'])
+                    self.assertEqual(published['mediaType'], 'application/vnd.oci.image.index.v1+json')
+                    self.assertEqual(published['manifests'], index['manifests'])
+                    indexes[botapi_ref] = published
+                    tags[command[-2]] = botapi_ref
+                    stdout = ''
+                elif command[3] == 'inspect':
                     if command[4] == '--raw':
                         stdout = json.dumps(indexes[command[-1]])
                     else:
@@ -106,6 +159,8 @@ class PairTests(unittest.TestCase):
                     with self.assertRaises(subprocess.CalledProcessError):
                         promote(receipts, image)
                     self.assertEqual(tags[latest], previous_ref)
+                    if fail_alias == 'denied-public-downloads':
+                        self.assertEqual(alias_updates, [])
                 else:
                     promote(receipts, image)
                     self.assertEqual(alias_updates, [observer_alias, downloads_alias, latest])

@@ -57,12 +57,16 @@ class Collector:
             env=dict(entry.split('=',1) for entry in app['Config'].get('Env',[]) if '=' in entry)
             if normalize_endpoint(env.get(self.config['endpoint_variable'],''))!=normalize_endpoint(self.config['endpoint']):
                 raise ValueError('effective application endpoint differs')
+            if ('target_verified' not in state['checkpoints']
+                    or state['results']['webhook_configuration'] != 'confirmed'):
+                raise ValueError('verified target configuration required')
             if kind=='application_start':
                 started=datetime.fromisoformat(app['State'].get('StartedAt','').replace('Z','+00:00')).timestamp()
-                verified=state['checkpoints'].get('target_verified',{}).get('time')
                 changed=state['checkpoints'].get('endpoint_change',{}).get('time')
-                if (app['State'].get('Running') is not True or verified is None or changed is None
-                        or not max(verified,changed)<=started<=time.time()):
+                # The saved change always followed verification. Older journals advanced
+                # target_verified on resume, including after this application had started.
+                if (app['State'].get('Running') is not True or changed is None
+                        or not changed<=started<=time.time()):
                     raise ValueError('controlled application generation is unverified')
             elif app['State'].get('Running') is not False:
                 raise ValueError('change endpoint while application is stopped')

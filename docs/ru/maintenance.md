@@ -148,9 +148,7 @@ endpoint/token bindings и временем. Без доказательств �
 Build key Bot API включает resolved revisions/digests и file-contract recipe,
 tests/configs. У downloads отдельный key с immutable Python base. Даже если Bot API
 переиспользуется из registry, текущий file gate проверяет точную пару образов снова.
-После gate и проверки Pages публикуются `tg-selfhost-botapi:build-<key>` и
-`tg-selfhost-botapi-downloads:build-<downloads-key>` в GHCR, затем без пересборки
-продвигаются их `latest`.
+После проверки обеих архитектур CI публикует отдельный индекс для каждого компонента. Индекс Bot API содержит digest совместимых observer и downloads.
 
 Отдельный `files.yml` выполняет полный unit discovery на чистом checkout, Compose
 combinations, state isolation, local/TLS/security integration и docs checks.
@@ -180,15 +178,13 @@ Workflow проверяет официальный исходник tdlib и dig
    volume gate.
 6. Собирает downloads, проверяет точную пару через synthetic local/TLS/security
    matrix и actual startup без сети, сохраняет IDs/source hashes и проверяет Pages.
-7. Публикует проверенные Bot API/downloads `build-<key>` и продвигает их `latest`
-   без пересборки. Повторно используемые сборки также проходят все проверки.
+7. Публикует образы прошедшей проверку архитектуры. После двух успешных проверок формирует индексы Bot API, observer и downloads и обновляет теги выпуска.
 
-Ошибка проверки оставляет прежний опубликованный `latest`. Из PR публикации нет.
+При ошибке проверки кандидата или анонимной загрузки сохраняется прежний `latest`. Из PR публикации нет.
 Наличие строки в бинарнике не заменяет проверку доставки реального webhook.
 
 Для расписания и публикации workflow должен быть в основной ветке. Запись в GHCR
-использует `GITHUB_TOKEN` с `packages: write`. После первого выпуска настройте
-публичность пакета либо авторизацию клиентов.
+использует `GITHUB_TOKEN` с `packages: write`. Перед переключением тегов основной пакет `tg-selfhost-botapi` должен разрешать анонимную загрузку.
 
 ## Квалификация non-root candidate
 
@@ -251,39 +247,22 @@ TDLib modes и настроенные UID/GID writer; reader используе�
 30 секунд и общий deadline могут прервать передачу; Range/resume и retention SLA
 не обещаются. Не вставляйте token-bearing paths в отчёты.
 
-Публикация в registry не перезапускает VPS. Выберите проверенный тег/digest через
-`BOTAPI_IMAGE` ? ??????????????? `OBSERVER_IMAGE` в `.env`. Каждая команда обновления должна использовать ровно тот
-же набор файлов Compose в том же порядке, что и установка. Выберите `COMPOSE_FILES`:
+Для обновления используйте тот же проект, `.env` и набор файлов Compose, с которыми запущена установка. Ниже приведён базовый профиль. Если включены non-root, files, observability или secrets, перечислите их в `COMPOSE_FILE` в обычном порядке. До остановки сохраните предыдущие digest и конфигурацию, проверьте доступность образов нового выпуска. Остановите приложение, записывающее данные, и выполните холодное резервное копирование по инструкции ниже.
 
 ```sh
-# base
-COMPOSE_FILES='-f docker-compose.yml'
-# base + build
-COMPOSE_FILES='-f docker-compose.yml -f docker-compose.build.yml'
-# base + nonroot
-COMPOSE_FILES='-f docker-compose.yml -f docker-compose.nonroot.yml'
-# base + nonroot + files
-COMPOSE_FILES='-f docker-compose.yml -f docker-compose.nonroot.yml -f docker-compose.files.yml'
-# base + nonroot + build
-COMPOSE_FILES='-f docker-compose.yml -f docker-compose.nonroot.yml -f docker-compose.build.yml'
-# base + nonroot + files + build
-COMPOSE_FILES='-f docker-compose.yml -f docker-compose.nonroot.yml -f docker-compose.files.yml -f docker-compose.build.yml'
+export COMPOSE_FILE=docker-compose.yml
+# Для существующей установки с раздельным хранилищем используйте вместо предыдущей строки:
+# export COMPOSE_FILE=docker-compose.yml:docker-compose.nonroot.yml:docker-compose.files.yml
+docker compose config --quiet && docker compose pull && docker compose stop
 ```
 
-Выберите только одну строку выше. Без слоёв nonroot/files identity сервера
-вернётся к `101:101`, состояние подключится из `./data`, а media mount исчезнет.
-Для установки из registry:
+После проверки резервной копии:
 
 ```sh
-docker compose $COMPOSE_FILES stop observer botapi
-# Сделайте согласованную копию фактического источника состояния и приватной конфигурации.
-docker compose $COMPOSE_FILES pull botapi observer gateway
-docker compose $COMPOSE_FILES up -d --force-recreate botapi observer gateway
-docker compose $COMPOSE_FILES logs --tail=100 botapi
+docker compose up -d --force-recreate --wait --wait-timeout 180 && docker compose ps
 ```
 
-Для локальной сборки замените `pull` на `build` с теми же выбранными файлами.
-Сохраните фактический источник состояния (`$BOTAPI_STATE_SOURCE` для nonroot,
+Для локальной сборки используйте файлы параметров и build overlay из [руководства](getting-started.md) при сборке и запуске. Сохраните фактический источник состояния (`$BOTAPI_STATE_SOURCE` для nonroot,
 `./data` для базовой модели), владельца выбранной identity сервера (по умолчанию `101:101`),
 endpoint и local mode.
 Не запускайте два процесса Bot API с одним каталогом данных. Для возврата старого
@@ -509,9 +488,7 @@ Build key охватывает все Python modules observer, JSON schema, heal
 Docker/Compose/nginx recipe. CI разрешает digest-pinned Python base observer,
 загружает оба точных кандидата и проверяет общий build-key label. Reuse требует
 повторной qualification; отсутствующий образ собирается, затем полная пара
-проверяется до публикации. PR ничего не публикует. `build-<key>` и
-`observer-build-<key>` — immutable входы deployment; latest aliases продвигаются
-после gates, их продвижение не атомарно.
+проверяется до публикации. Закрепите digest индекса Bot API и ссылки на сопутствующие образы из его аннотаций. Теги компонентов обновляются по отдельности.
 
 Изолированный gate запускается явно: `python3 tools/check_observability.py
 --botapi-image botapi-candidate:check --observer-image observer-candidate:check`.
@@ -585,8 +562,7 @@ settings; наблюдайте UP, остановите Bot API и получи�
 
 ## Обновление и rollback пары
 
-Закрепите BOTAPI_IMAGE как `build-<key>`, OBSERVER_IMAGE как
-`observer-build-<same-key>` либо точные digest. Сохраняйте project и Compose overrides:
+Задайте в BOTAPI_IMAGE и OBSERVER_IMAGE согласованные digest одного выпуска. Сохраните тот же проект и набор файлов Compose:
 
 ```sh
 docker compose -f docker-compose.yml -f docker-compose.observability.yml pull botapi observer gateway
@@ -712,16 +688,18 @@ Provider keys, bootstrap helper, journal authority и raw receiver evidence хр
 ### Проверенные inputs и APK refresh
 Adoption: policy/validator PR #38 перенесены поверх recipe PR #44; проверенные source/base значения взяты из публичного candidate lock PR #42. Суточное UTC-окно и policy generation входят в build identity до registry lookup. Для срочного обновления повысьте generation. Все APK-стадии используют один APK_REFRESH_ID и обновляют inherited packages; inventories сохраняются внутри exact image. Downloads использует Debian base и отдельную identity без суточного APK-окна.
 В артефакте Actions `apk-refresh-qualification` фиксируется переход подписанного тестового APK с `1-r0` на `2-r0` при прежних исходниках, digest базового образа и тёплом кэше BuildKit. Проверка запускает команды установки из production Dockerfile для build и runtime, сверяет результат при неизменном refresh ID и проверяет динамическую и статическую линковку тестовой библиотеки. Для публикации требуются этот результат и проверка нативных образов.
-Конкурирующий single-architecture publisher PR #42 здесь superseded: он заменял бы PR #44 и конфликтует с native multiarch qualification. Единственной authority остаётся существующий publisher; selected_release сохраняется null. Изменения source/base snapshot требуют review и qualification; разрешение upstream master само по себе не выбирает deployment. OCI source version и wrapper revision различаются. Mutable mirrors не обещают побитовый rebuild.
+Образы публикует workflow после нативных проверок. После успешной анонимной установки на обеих архитектурах принятый комплект записывается в [image-release.lock.json](https://github.com/ichinya/tg-selfhost-botapi/blob/main/image-release.lock.json). В рабочей копии команда `jq -er '.selected_release.botapi' image-release.lock.json` возвращает ссылку на Bot API по digest. Поля `gateway`, `observer` и `downloads` содержат ссылки на остальные образы, рядом указан URL проверки. Если `selected_release` равен `null`, для этой ревизии комплект ещё не выбран. Оператор обновляет установку по инструкции ниже.
+
+В образе Bot API `org.opencontainers.image.version` и `org.opencontainers.image.revision` указывают версию сервера и коммит официального репозитория tdlib/telegram-bot-api. `io.tg-selfhost.wrapper-revision` указывает коммит этого репозитория. Для образов observer и downloads стандартная revision указывает их исходный коммит в этом репозитории.
 
 ### Candidate native qualification
 Production sender harness PR #37 принят. Native jobs amd64 и arm64 собирают одинаковые reviewed source/patches и выполняют существующие exact-image privacy/storage/file/observer gates и настоящий production sender/ACK. Promotion использует только два успешных receipts одного workflow run с одинаковыми source, base и APK window. QEMU runtime acceptance не заявляется. В ABI allowlist openat2 добавлен arm64; поддержка остаётся неквалифицированной до native confinement matrix. Реальная доставка Telegram update полным image учитывается отдельно от synthetic sender и остаётся NOTRUN.
 
-После первой публикации релиза с аннотациями определите digest индекса Bot API, затем прочитайте ссылки на companion-образы из этого же индекса. Публикация проверяет все три подготовленных индекса перед переключением Bot API `latest`. Для совместимости `observer-latest` и downloads `latest` обновляются отдельно. Для развёртывания с observer или downloads используйте закреплённые ссылки ниже.
+После первой публикации релиза с аннотациями определите digest индекса Bot API, затем прочитайте ссылки на companion-образы из этого же индекса. Перед обновлением тегов `observer-latest`, `downloads-latest` и затем Bot API `latest` CI анонимно скачивает оба варианта каждого из трёх компонентов из публичного пакета `tg-selfhost-botapi`. После выпуска отдельная задача копирует индекс downloads в `tg-selfhost-botapi-downloads:latest` для существующих конфигураций. Доступ к этому пакету регулируют его собственные настройки GHCR. Для развёртывания с observer или downloads используйте закреплённые ссылки ниже.
 
 ```sh
 repo=ghcr.io/ichinya/tg-selfhost-botapi
-digest=$(docker buildx imagetools inspect "$repo:latest" --format '{{.Manifest.Digest}}') &&
+digest=$(docker buildx imagetools inspect "$repo:latest" | awk '$1 == "Digest:" {print $2; exit}') &&
   index=$(docker buildx imagetools inspect --raw "$repo@$digest") &&
   observer_ref=$(printf '%s' "$index" | jq -er '.annotations["io.tg-selfhost.release.observer"]') &&
   downloads_ref=$(printf '%s' "$index" | jq -er '.annotations["io.tg-selfhost.release.downloads"]') &&

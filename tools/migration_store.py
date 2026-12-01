@@ -261,7 +261,7 @@ def _validate_state(s):
     validate_plan(s['plan'])
     if s['digest'] != plan_digest(s['plan']) or set(s['steps']) != {step['id'] for step in s['plan']['steps']}:
         raise StateError('invalid journal binding')
-    if set(s['checkpoints']) - {'confirmed','quiescence','endpoint_change','application_start','target_verified','delivery','superseded','state_transfer'}:
+    if set(s['checkpoints']) - {'confirmed','quiescence','endpoint_change','application_start','target_verified','target_observed','delivery','superseded','state_transfer'}:
         raise StateError('invalid checkpoint')
     for value in s['checkpoints'].values():
         if (not isinstance(value,dict) or set(value)!={'commitment','time'}
@@ -369,7 +369,7 @@ class Journal:
             if previous['digest']!=state['digest'] or previous['deployment']!=state['deployment'] or snapshot_change:
                 raise StateError('immutable plan changed')
             for name, receipt in previous['checkpoints'].items():
-                if name not in state['checkpoints'] or (name not in ('quiescence','target_verified','delivery')
+                if name not in state['checkpoints'] or (name not in ('quiescence','target_observed','delivery')
                         and state['checkpoints'][name] != receipt):
                     raise StateError('checkpoint history cannot be removed or rewritten')
             for name in sids(state):
@@ -404,10 +404,10 @@ class Journal:
         return s
 
     def checkpoint(self, s, name, receipt):
-        if name not in ('confirmed','quiescence','endpoint_change','application_start','target_verified','delivery','superseded','state_transfer') or not receipt:
+        if name not in ('confirmed','quiescence','endpoint_change','application_start','target_verified','target_observed','delivery','superseded','state_transfer') or not receipt:
             raise StateError('explicit checkpoint receipt required')
         commitment=fingerprint(self.key,receipt)
-        if name in ('confirmed','endpoint_change','application_start','superseded') and name in s['checkpoints']:
+        if name in ('confirmed','endpoint_change','application_start','target_verified','superseded') and name in s['checkpoints']:
             if s['checkpoints'][name]['commitment']!=commitment:
                 raise StateError('checkpoint already recorded with a different receipt')
             return

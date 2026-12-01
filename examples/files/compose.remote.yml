@@ -1,0 +1,23 @@
+# Merge after the base, nonroot, files and downloads overlays.
+services:
+  gateway:
+    ports: !reset []
+  downloads:
+    ports: !reset []
+  remote:
+    image: nginx@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae
+    restart: unless-stopped
+    ports:
+      - "${REMOTE_TLS_BIND:?Select the private or public HTTPS listener}:8443:8443"
+    volumes:
+      - type: bind
+        source: ./examples/files/nginx.remote.conf
+        target: /etc/nginx/conf.d/default.conf
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${REMOTE_TLS_DIR:?Set directory with server.crt, server.key and client-ca.crt}
+        target: /etc/nginx/tls
+        read_only: true
+        bind: {create_host_path: false}
+    depends_on: [gateway, downloads]

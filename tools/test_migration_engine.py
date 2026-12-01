@@ -165,3 +165,81 @@ class EngineTests(unittest.TestCase):
             self.run_plan()
         self.assertEqual(error.exception.code,3)
         self.assertFalse(any(e==self.e.r.target and m=='getMe' for e,m,p in self.api.trace))
+
+
+class TargetVerificationTests(unittest.TestCase):
+    def setUp(self):
+        self.journal = Journal(MemoryStore())
+        self.journal.bot = '123'
+        self.api = Api()
+        self.ready = Ready()
+        self.ready.local_mode = True
+
+    def test_signed_start_collected_between_resumes_survives_refresh(self):
+        from datetime import datetime, timezone
+        from migration_compose_provider import Collector
+        from migration_reconcile import TrustedReceipts
+
+        runtime = Runtime('https://api.telegram.org', 'https://target.example', '123:synthetic',
+                          {'mode': 'polling'}, 'polling')
+        kinds = ['quiescence', 'endpoint_change', 'application_start']
+        verifier = TrustedReceipts({'providers': {'compose': {'key_hex': '22'*32, 'kinds': kinds, 'fixture': False}}})
+        engine = Engine(self.journal, self.api, self.ready, runtime, verifier)
+        state = engine.prepare('signed-start', quiescence=None)
+        container = '1'*64
+        image = 'sha256:' + '3'*64
+        config = dict(provider='compose', key_hex='22'*32, fixture=False, project='example',
+                      containers={container: dict(service='app', image=image)}, application=container,
+                      endpoint=runtime.target, endpoint_variable='BOT_API_BASE_URL',
+                      target_fingerprint=state['plan']['target_fingerprint'])
+        info = dict(Id=container, Image=image,
+                    Config=dict(Labels={'com.docker.compose.project': 'example', 'com.docker.compose.service': 'app'},
+                                Env=['BOT_API_BASE_URL=' + runtime.target]),
+                    State=dict(Running=False, Status='exited'))
+        collector = Collector(config, lambda _: info)
+        with self.assertRaisesRegex(ValueError, 'verified target'):
+            collector.collect('endpoint_change', state)
+
+        with self.assertRaisesRegex(Stop, 'endpoint_change_checkpoint_required'):
+            engine.run(state, confirm_digest=state['digest'], quiescence=collector.collect('quiescence', state))
+        first = state['checkpoints']['target_verified'].copy()
+        with self.assertRaisesRegex(Stop, 'controlled_application_start_required'):
+            engine.run(state, resume=True, endpoint_change=collector.collect('endpoint_change', state))
+        info['State'].update(Running=True, Status='running', StartedAt=datetime.now(timezone.utc).isoformat())
+        receipt = collector.collect('application_start', state)
+        engine.refresh(state)
+        self.assertEqual(state['checkpoints']['target_verified'], first)
+        self.assertGreater(state['checkpoints']['target_observed']['time'], receipt['payload']['observed_at'])
+        result = engine.run(state, resume=True, application_start=receipt)
+        self.assertEqual(result['results']['migration_outcome'], 'confirmed')
+        self.assertEqual(len(state['steps']['source_logout']), 1)
+
+    def test_full_profile_drift_is_persisted_for_offline_status(self):
+        from migration_cli import view
+        profile = dict(mode='full', url='https://example.test/hook', allowed_updates=['message'],
+                       max_connections=30, ip_address='192.0.2.1', certificate_pem=None, secret_token=None)
+        runtime = Runtime('https://target.example', 'https://target.example', '123:synthetic',
+                          profile, 'set', fixture=True, direction='webhook_only')
+        engine = Engine(self.journal, self.api, self.ready, runtime)
+        state = engine.prepare('drift', quiescence='fixture')
+        expected = {key: profile[key] for key in ('url', 'allowed_updates', 'max_connections', 'ip_address')}
+        expected['has_custom_certificate'] = False
+        def observe(**changes):
+            self.api.fault[(runtime.target, 'getWebhookInfo')] = Result(
+                'confirmed', 'api_ok', 200, data={**expected, **changes})
+        observe()
+        engine.run(state, confirm_digest=state['digest'], quiescence='fixture')
+        self.api.trace.clear()
+        for field, value in [('url', ''), ('has_custom_certificate', True), ('allowed_updates', []),
+                             ('max_connections', 40), ('ip_address', '192.0.2.2')]:
+            with self.subTest(field=field):
+                observe(**{field: value})
+                with self.assertRaisesRegex(Stop, 'target_.*_drift'):
+                    engine.refresh(state)
+                saved = view(self.journal, self.journal.load('drift'))
+                self.assertEqual(saved['aggregate'], 'partial')
+                self.assertEqual(saved['results']['migration_outcome'], 'partial')
+                self.assertEqual(saved['results']['webhook_configuration'], 'failed')
+                observe()
+                self.assertEqual(engine.refresh(state)['results']['migration_outcome'], 'confirmed')
+        self.assertTrue(all(method == 'getWebhookInfo' for _, method, _ in self.api.trace))

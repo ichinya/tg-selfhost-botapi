@@ -11,6 +11,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 import unittest
 from tools.file_access import Root, FileAccessError
 
@@ -20,6 +21,17 @@ ROOT = BASE + '/' + TOKEN
 EXACT = b'EXACT_SYNTHETIC_BYTES'
 AUTH = 'A' * 40
 CALLS = 0
+
+
+def write_secret(name, value):
+    path = Path('/secret') / name
+    path.write_text(value)
+    path.chmod(0o640)
+    os.chown(path, 0, 101)
+
+
+def setup_kernel_probe():
+    write_secret('kernel-probe', 'SYNTHETIC_BIND_SECRET')
 
 
 def setup():
@@ -46,8 +58,9 @@ def setup():
     for path in root.iterdir():
         if not path.is_symlink(): os.chown(path, 101, 101)
     (root / 'denied').chmod(0)
-    for name, value in (('bot-token', TOKEN), ('auth', AUTH)):
-        path = Path('/secret') / name; path.write_text(value); path.chmod(0o640); os.chown(path, 0, 101)
+    write_secret('bot-token', TOKEN)
+    write_secret('auth', AUTH)
+    setup_kernel_probe()
     subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
                     '-subj', '/CN=tls', '-addext', 'subjectAltName=DNS:tls,DNS:localhost',
                     '-keyout', '/tls/server.key', '-out', '/tls/server.crt'],
@@ -222,5 +235,8 @@ if __name__ == '__main__':
         try:
             {'setup': setup, 'local': local, 'remote': remote, 'kernel': kernel, 'mountcheck': mountcheck}[action]()
             print(json.dumps({'case': action, 'status': 'PASS'}))
-        except Exception:
-            print(json.dumps({'case': action, 'status': 'FAIL'})); sys.exit(1)
+        except Exception as exc:
+            frames = traceback.extract_tb(exc.__traceback__)
+            line = next(frame.lineno for frame in reversed(frames) if frame.filename == __file__)
+            print(json.dumps({'case': action, 'status': 'FAIL', 'fixture_line': line}))
+            sys.exit(1)

@@ -18,6 +18,8 @@ class Handler(BaseHTTPRequestHandler):
         type(self).paths.append(self.path)
         self.send_response(type(self).status)
         self.send_header('Content-Type',type(self).content)
+        if self.status == 302:
+            self.send_header('Location', 'https://core.telegram.org/bots')
         self.send_header('Content-Length',str(len(type(self).body)))
         self.end_headers()
         self.wfile.write(type(self).body)
@@ -48,6 +50,9 @@ class HttpTests(unittest.TestCase):
         result=Client(fixture=True).request(self.endpoint,'logOut',token='123:synthetic',effect=True)
         self.assertEqual(result.outcome,'unknown')
         self.assertEqual(len(Handler.paths),1)
+        probe = Client(fixture=True).request(self.endpoint)
+        self.assertEqual(probe.location, 'https://core.telegram.org/bots')
+        self.assertEqual(Handler.paths, ['/prefix/bot123:synthetic/logOut', '/prefix/'])
         Handler.status=200
         Handler.body=b'x'*200
         result=Client(fixture=True,body_limit=20).request(self.endpoint,'logOut',token='123:synthetic',effect=True)
@@ -102,6 +107,8 @@ class HttpTests(unittest.TestCase):
                 def run(*args):
                     if args[0]=='inspect': return json.dumps([info])
                     if args[:2]==('image','inspect'): return json.dumps([{'RepoDigests':[]}])
+                    if args[-2:] == ('cat', '/proc/1/status'):
+                        return 'Uid:\t1000 1000 1000 1000\nGid:\t1000 1000 1000 1000\n'
                     if args[-1].startswith('readlink /proc/1/exe'):
                         argv='\x00'.join(['/usr/local/bin/telegram-bot-api','--dir='+work,'--temp-dir='+temp]+(['--local'] if local_flag else []))
                         return '/usr/local/bin/telegram-bot-api\nUid:\t1000 1000 1000 1000\nGid:\t1000 1000 1000 1000\nGroups:\t1000\n\nBOTAPI_STAT\n1 (telegram-bot-api) '+('0 '*19)+'123\nBOTAPI_ARGV\n'+argv
