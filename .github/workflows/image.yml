@@ -349,6 +349,34 @@ jobs:
       - id: publish
         run: python3 tools/multiarch_publish.py --bundles "$RUNNER_TEMP/native-bundles" --image "ghcr.io/${GITHUB_REPOSITORY,,}"
 
+  mirror-downloads:
+    needs: promote
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    env:
+      RELEASE: ${{ needs.promote.outputs.release }}
+    steps:
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2.0.4
+        with:
+          version: 1.4.0
+      - name: Mirror the complete downloads index for existing installations
+        run: |
+          repo=${RELEASE%@*}
+          index=$(oras manifest fetch "$RELEASE")
+          ref=$(jq -er '.annotations["io.tg-selfhost.release.downloads"]' <<<"$index")
+          test "${ref%@*}" = "$repo"
+          legacy="${repo}-downloads:latest"
+          oras cp "$ref" "$legacy"
+          test "$(oras resolve "$legacy")" = "${ref#*@}"
+
   public-install:
     needs: promote
     strategy:

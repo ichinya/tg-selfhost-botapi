@@ -1,5 +1,5 @@
 """Publish a qualified bundle and switch its Bot API release pointer last."""
-import argparse, hashlib, json, os, re, subprocess, tarfile
+import argparse, hashlib, json, os, re, subprocess, tarfile, tempfile
 from pathlib import Path
 from multiarch_verify import verify_index
 
@@ -128,31 +128,46 @@ def publish_index(repository, stage, command, expected, preview, annotations):
     return pinned
 
 
+def verify_public_indexes(components):
+    # Copy from each qualified digest into a new OCI layout. This checks every
+    # architecture, config and layer against GHCR's anonymous access policy.
+    with tempfile.TemporaryDirectory(prefix='botapi-anonymous-release-') as tmp:
+        root = Path(tmp)
+        credentials = root / 'config.json'
+        credentials.write_text('{}', encoding='utf-8')
+        env = {**os.environ, 'DOCKER_CONFIG': tmp}
+        env.pop('DOCKER_AUTH_CONFIG', None)
+        for role, ref in components.items():
+            subprocess.run(['oras', 'cp', '--from-registry-config', str(credentials),
+                            '--to-oci-layout', ref, f'{root / "images"}:{role}'],
+                           check=True, env=env, timeout=600)
+
+
 def promote(receipts, image):
     components = {role: {receipt['architecture']: receipt['components'][role] for receipt in receipts}
                   for role in ('observer', 'downloads', 'botapi')}
     release = hashlib.sha256(json.dumps(components, sort_keys=True).encode()).hexdigest()[:32]
     plans = {}
     for role, refs in components.items():
-        repository = image + ('-downloads' if role == 'downloads' else '')
-        stage = f'{repository}:release-{role}-{release}'
+        if any(ref.split('@')[0] != image for ref in refs.values()):
+            raise ValueError('qualified children must belong to the release repository')
+        stage = f'{image}:release-{role}-{release}'
         expected = {arch: ref.rsplit('@', 1)[1] for arch, ref in refs.items()}
         command = [*IMAGETOOLS, 'create', '--tag', stage, *refs.values()]
         preview = subprocess.run([*command, '--dry-run'], check=True, capture_output=True, timeout=120)
         index = json.loads(preview.stdout)
         verify_index(index, expected)
-        if role == 'botapi' and any(ref.split('@')[0] != repository for ref in refs.values()):
-            raise ValueError('Bot API children must belong to the release repository')
-        plans[role] = (repository, stage, command, expected, index)
+        plans[role] = (image, stage, command, expected, index)
 
     companions = {role: publish_index(*plans[role], {}) for role in ('observer', 'downloads')}
     annotations = {ANNOTATION_PREFIX + role: ref for role, ref in companions.items()}
     botapi = publish_index(*plans['botapi'], annotations)
+    verify_public_indexes({**companions, 'botapi': botapi})
 
     # Compatibility aliases are conveniences. Consumers of a matched bundle
     # resolve both companion digests through the Bot API index annotations.
     for role, alias in (('observer', image + ':observer-latest'),
-                        ('downloads', image + '-downloads:latest'), ('botapi', image + ':latest')):
+                        ('downloads', image + ':downloads-latest'), ('botapi', image + ':latest')):
         pinned = botapi if role == 'botapi' else companions[role]
         subprocess.run([*IMAGETOOLS, 'create', '--tag', alias, pinned], check=True, timeout=120)
         if inspect_digest(alias) != pinned.rsplit('@', 1)[1]:

@@ -95,22 +95,30 @@ class PairTests(unittest.TestCase):
         for child in index['manifests']:
             child['mediaType'] = 'application/vnd.docker.distribution.manifest.v2+json'
         observer_alias = image + ':observer-latest'
-        downloads_alias = image + '-downloads:latest'
+        downloads_alias = image + ':downloads-latest'
         latest = image + ':latest'
         observer_ref = image + '@sha256:' + '1' * 64
-        downloads_ref = image + '-downloads@sha256:' + '2' * 64
+        downloads_ref = image + '@sha256:' + '2' * 64
         botapi_ref = image + '@sha256:' + '3' * 64
         expected_annotations = {ANNOTATION_PREFIX + 'observer': observer_ref,
                                 ANNOTATION_PREFIX + 'downloads': downloads_ref}
 
-        for fail_alias in (downloads_alias, None):
+        for fail_alias in ('denied-public-downloads', downloads_alias, None):
             previous_ref = image + '@sha256:' + '0' * 64
             tags = {latest: previous_ref}
             indexes = {}
             alias_updates = []
 
             def buildx(command, **kwargs):
-                if command[0] == 'oras':
+                if command[:2] == ['oras', 'cp']:
+                    self.assertEqual(Path(kwargs['env']['DOCKER_CONFIG']) / 'config.json', Path(command[3]))
+                    self.assertEqual(json.loads(Path(command[3]).read_text()), {})
+                    self.assertEqual(command[-2].split('@')[0], image)
+                    self.assertFalse(alias_updates)
+                    if fail_alias == 'denied-public-downloads' and command[-2] == downloads_ref:
+                        raise subprocess.CalledProcessError(1, command)
+                    stdout = ''
+                elif command[0] == 'oras':
                     published = json.loads(kwargs['input'])
                     self.assertEqual(published['mediaType'], 'application/vnd.oci.image.index.v1+json')
                     self.assertEqual(published['manifests'], index['manifests'])
@@ -151,6 +159,8 @@ class PairTests(unittest.TestCase):
                     with self.assertRaises(subprocess.CalledProcessError):
                         promote(receipts, image)
                     self.assertEqual(tags[latest], previous_ref)
+                    if fail_alias == 'denied-public-downloads':
+                        self.assertEqual(alias_updates, [])
                 else:
                     promote(receipts, image)
                     self.assertEqual(alias_updates, [observer_alias, downloads_alias, latest])

@@ -181,12 +181,11 @@ Compose combinations, state isolation, exact-pair integration and docs checks.
 Unavailable local runtime checks are `verification deferred to CI/gates`; CI must
 pass them before image publication. This does not deploy or verify a VPS.
 
-Failed checks leave the previously published `latest` in place. Pull requests do
+A failed candidate or anonymous pull check leaves the previous `latest` in place. Pull requests do
 not publish. A binary string check is not a live webhook-delivery test.
 
 The workflow needs to be on the default branch before the schedule/publication
-can work. GHCR writes use `GITHUB_TOKEN` with `packages: write`. Configure package
-visibility or client authentication after the first publication.
+can work. GHCR writes use `GITHUB_TOKEN` with `packages: write`. The canonical `tg-selfhost-botapi` package must allow anonymous pulls before promotion.
 
 ## Non-root candidate qualification
 
@@ -700,7 +699,7 @@ On the Bot API image, `org.opencontainers.image.version` is the server version a
 ### Native qualification candidate
 PR #37 production sender harness is adopted. Both native amd64 and arm64 jobs build the same reviewed source/patches and run existing exact-image privacy/storage/file/observer gates plus actual production sender/ACK. Promotion consumes only the two successful receipts of the same workflow run, source, base and APK window. No QEMU runtime acceptance is claimed. The openat2 ABI allowlist includes arm64; support remains unqualified until the native confinement matrix passes. Actual full-image Telegram update delivery remains NOTRUN separately from synthetic sender delivery.
 
-Once a release with companion annotations is published, resolve the Bot API index digest first, then read the companion digests from that exact index. Promotion verifies all three staged indexes before switching Bot API `latest`. The `observer-latest` and downloads `latest` aliases are updated separately for compatibility. Use the pinned values below for deployments that include either companion.
+Once a release with companion annotations is published, resolve the Bot API index digest first, then read the companion digests from that exact index. CI anonymously downloads both platforms of all three components from the public `tg-selfhost-botapi` package before updating `observer-latest`, `downloads-latest` and finally Bot API `latest`. After promotion a separate job mirrors the downloads index to `tg-selfhost-botapi-downloads:latest` for existing configurations. That package has its own GHCR access settings. Use the pinned values below for deployments that include either companion.
 
 ```sh
 repo=ghcr.io/ichinya/tg-selfhost-botapi

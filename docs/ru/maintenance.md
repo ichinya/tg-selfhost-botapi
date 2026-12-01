@@ -180,12 +180,11 @@ Workflow проверяет официальный исходник tdlib и dig
    matrix и actual startup без сети, сохраняет IDs/source hashes и проверяет Pages.
 7. Публикует образы прошедшей проверку архитектуры. После двух успешных проверок формирует индексы Bot API, observer и downloads и обновляет теги выпуска.
 
-Ошибка проверки оставляет прежний опубликованный `latest`. Из PR публикации нет.
+При ошибке проверки кандидата или анонимной загрузки сохраняется прежний `latest`. Из PR публикации нет.
 Наличие строки в бинарнике не заменяет проверку доставки реального webhook.
 
 Для расписания и публикации workflow должен быть в основной ветке. Запись в GHCR
-использует `GITHUB_TOKEN` с `packages: write`. После первого выпуска настройте
-публичность пакета либо авторизацию клиентов.
+использует `GITHUB_TOKEN` с `packages: write`. Перед переключением тегов основной пакет `tg-selfhost-botapi` должен разрешать анонимную загрузку.
 
 ## Квалификация non-root candidate
 
@@ -696,7 +695,7 @@ Adoption: policy/validator PR #38 перенесены поверх recipe PR #4
 ### Candidate native qualification
 Production sender harness PR #37 принят. Native jobs amd64 и arm64 собирают одинаковые reviewed source/patches и выполняют существующие exact-image privacy/storage/file/observer gates и настоящий production sender/ACK. Promotion использует только два успешных receipts одного workflow run с одинаковыми source, base и APK window. QEMU runtime acceptance не заявляется. В ABI allowlist openat2 добавлен arm64; поддержка остаётся неквалифицированной до native confinement matrix. Реальная доставка Telegram update полным image учитывается отдельно от synthetic sender и остаётся NOTRUN.
 
-После первой публикации релиза с аннотациями определите digest индекса Bot API, затем прочитайте ссылки на companion-образы из этого же индекса. Публикация проверяет все три подготовленных индекса перед переключением Bot API `latest`. Для совместимости `observer-latest` и downloads `latest` обновляются отдельно. Для развёртывания с observer или downloads используйте закреплённые ссылки ниже.
+После первой публикации релиза с аннотациями определите digest индекса Bot API, затем прочитайте ссылки на companion-образы из этого же индекса. Перед обновлением тегов `observer-latest`, `downloads-latest` и затем Bot API `latest` CI анонимно скачивает оба варианта каждого из трёх компонентов из публичного пакета `tg-selfhost-botapi`. После выпуска отдельная задача копирует индекс downloads в `tg-selfhost-botapi-downloads:latest` для существующих конфигураций. Доступ к этому пакету регулируют его собственные настройки GHCR. Для развёртывания с observer или downloads используйте закреплённые ссылки ниже.
 
 ```sh
 repo=ghcr.io/ichinya/tg-selfhost-botapi
