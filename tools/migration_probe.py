@@ -107,7 +107,14 @@ class CloudReadiness:
         self.client, self.key = client, key
 
     def check(self, endpoint):
-        if normalize_endpoint(endpoint) != 'https://api.telegram.org' or not protocol_ok(self.client.request(endpoint)):
+        if normalize_endpoint(endpoint) != 'https://api.telegram.org':
+            raise ValueError('official cloud endpoint required')
+        result = self.client.request('https://api.telegram.org')
+        # Telegram's TLS front end redirects its root to its own documentation.
+        # Inspect the original response only. Local deployments still require the JSON 404.
+        docs_redirect = (result.status == 302 and result.location == 'https://core.telegram.org/bots'
+                         and result.content_type.split(';', 1)[0].strip().lower() == 'text/html')
+        if not (docs_redirect or protocol_ok(result)):
             raise ValueError('official cloud protocol probe failed')
         return fingerprint(self.key, canonical({'role':'official_cloud','endpoint':'https://api.telegram.org','local_mode':False}))
 

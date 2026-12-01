@@ -27,6 +27,7 @@ class Result:
     content_type: str = ''
     body: bytes = b''
     sent_possible: bool = False
+    location: str | None = None
 
 
 def classify(status, body, *, effect, content_type='', now=None):
@@ -178,7 +179,8 @@ class Client:
                 if result.outcome=='confirmed' and method in ('deleteWebhook','logOut','close','setWebhook') and result.data is not True:
                     return Result('unknown' if effect else 'failed','invalid_result',response.status,sent_possible=True)
                 return result
-            return Result('confirmed','probe_response',response.status,content_type=content_type,body=body,sent_possible=True)
+            return Result('confirmed','probe_response',response.status,content_type=content_type,body=body,
+                          sent_possible=True,location=response.getheader('Location'))
         except (OSError,ValueError,http.client.HTTPException):
             return Result('unknown' if effect and sent else 'failed',
                           'transport_unknown' if sent else 'not_sent',sent_possible=sent)
