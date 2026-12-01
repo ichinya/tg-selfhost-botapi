@@ -70,8 +70,9 @@ def check(root, image, project):
                  'examples/files/compose.local.yml', 'docker-compose.downloads.yml', 'examples/files/compose.remote.yml']:
         base += ['-f', str(ROOT/name)]
     model = json.loads(command(*base, 'config', '--format', 'json', env=env))['services']
-    if any(p['host_ip'] != '127.0.0.1' for service in model.values() for p in service.get('ports', [])):
-        raise ValueError('unexpected public port')
+    if (model['gateway'].get('ports') or model['downloads'].get('ports')
+            or any(p['host_ip'] != '127.0.0.1' for p in model['remote']['ports'])):
+        raise ValueError('unexpected remote port')
     if set(m['target'] for m in model['remote']['volumes']) != {'/etc/nginx/conf.d/default.conf','/etc/nginx/tls'}:
         raise ValueError('unexpected ingress mount')
     # Only the disposable project changes names and allocates dynamic loopback host ports.

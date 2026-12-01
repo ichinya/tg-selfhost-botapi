@@ -1,5 +1,9 @@
 # Merge after the base, nonroot, files and downloads overlays.
 services:
+  gateway:
+    ports: !reset []
+  downloads:
+    ports: !reset []
   remote:
     image: nginx@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae
     restart: unless-stopped

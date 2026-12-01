@@ -85,8 +85,9 @@ service if it reads files directly.
 
 ### Remote HTTPS
 
-Keep both `GATEWAY_BIND` and `DOWNLOADS_BIND` on `127.0.0.1`. Set `REMOTE_TLS_BIND`
-to the host interface reachable by approved clients. Provision a private
+Use Docker Compose 2.24.4+ for this overlay. It removes the gateway and downloads
+HTTP host-port mappings so the selected HTTPS listener is the only published port.
+Set `REMOTE_TLS_BIND` to the host interface reachable by approved clients. Provision a private
 `REMOTE_TLS_DIR` with `server.crt` (including intermediates), `server.key` and
 `client-ca.crt` (the CA certificates trusted for client authentication). Keep CA
 signing keys outside this directory. The server certificate must cover the name
@@ -146,8 +147,9 @@ check on the target deployment.
   Reader получает один каталог медиа бота по тому же абсолютному пути и
   монтирует его только для чтения. Проверьте скачивание по известному file ID
   и остановите стек [командами Docker-профиля](#same-docker-network).
-- **Удалённое приложение.** Внутренние HTTP-порты оставьте на loopback.
-  `REMOTE_TLS_BIND` задаёт интерфейс публикации HTTPS на порту 8443.
+- **Удалённое приложение.** Overlay для Docker Compose 2.24.4+ убирает
+  публикацию HTTP-портов gateway и downloads. `REMOTE_TLS_BIND` задаёт интерфейс
+  публикации HTTPS на порту 8443.
   В `REMOTE_TLS_DIR` положите серверный сертификат, ключ и сертификаты CA,
   которым доверяете аутентификацию клиентов. На клиенте укажите свой сертификат,
   ключ и доверенный CA сервера. Для файлов нужен отдельный bearer credential.
