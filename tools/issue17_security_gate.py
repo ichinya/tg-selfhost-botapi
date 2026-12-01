@@ -24,6 +24,10 @@ ROOT=Path(__file__).resolve().parents[1]
 POLICY='issue17-v1'
 CASES=json.loads((ROOT/'tools/fixtures/issue17_security/cases.json').read_text())
 MARKERS=list(CASES['markers'].values())
+IMAGE_STAGES = {'candidate_policy_missing': 'policy_label', 'candidate_revision_missing': 'source_revision',
+                'candidate_build_key_mismatch': 'build_key', 'candidate_driver_control_missing': 'source_driver',
+                'candidate_version_control_missing': 'server_version', 'candidate_http_control_missing': 'private_token_request',
+                'candidate_log_control_missing': 'log_dump'}
 
 
 class GateFailure(Exception): pass
@@ -194,6 +198,20 @@ def gateway_gate(compose):
             if started: command(base+['down','--volumes','--remove-orphans'],env=env,timeout=90)
 
 
+def native_token_rejected(response):
+    # The marker includes a colon, but the prefix before it is not a numeric
+    # bot ID. The pinned ClientManager rejects that query with HTTP 421.
+    body, separator, status = response.rpartition(b'\n')
+    if not separator or status != b'421':
+        return False
+    try:
+        result = json.loads(body)
+    except (UnicodeError, ValueError):
+        return False
+    return (isinstance(result, dict) and result.get('ok') is False
+            and result.get('error_code') == 421)
+
+
 def image_gate(image,expected_key=None):
     inspected=json.loads(output(['docker','image','inspect',image]))[0]
     labels=inspected.get('Config',{}).get('Labels') or {}
@@ -225,9 +243,9 @@ def image_gate(image,expected_key=None):
             curl_config=('url = "'+url+'"\n').encode()
             for _ in range(30):
                 result=command(['docker','exec','-i',name,'curl','--silent','--max-time','2',
-                                '--config','-','--output','/dev/null','--write-out','%{http_code}'],
+                                '--config','-','--max-filesize','16384','--write-out','\n%{http_code}'],
                                data=curl_config,timeout=6,check=False)
-                if result.returncode == 0 and result.stdout in (b'400', b'401', b'404'):
+                if result.returncode == 0 and native_token_rejected(result.stdout):
                     break
                 time.sleep(.2)
             else:
@@ -245,7 +263,7 @@ def image_gate(image,expected_key=None):
             assert_private_absent(logs+file_log,MARKERS)
             if 'botapi_event' not in file_log or 'Log dump' not in logs+file_log: raise GateFailure('candidate_log_control_missing')
             return {'image_id':inspected['Id'],'repo_digests':inspected.get('RepoDigests',[]),'revision':revision,'build_key':key,
-                    'native_requests':1,'source_driver':True,'file_log_records':file_log.count('botapi_event')}
+                    'native_requests':1,'invalid_token_http_status':421,'source_driver':True,'file_log_records':file_log.count('botapi_event')}
         finally:
             if created:command(['docker','rm','-f',name])
 
@@ -273,8 +291,10 @@ def main(argv=None):
         try:manifest['gates'][name]={'status':'PASS','evidence':run()}
         except UnitGateFailure as exc:
             failed=True;manifest['gates'][name]={'status':'FAIL','reason':'required_gate_failed','stage':exc.stage}
-        except (GateFailure,AssertionError,ValueError,KeyError,OSError):
+        except (GateFailure,AssertionError,ValueError,KeyError,OSError) as exc:
             failed=True;manifest['gates'][name]={'status':'FAIL','reason':'required_gate_failed'}
+            if name == 'candidate_image' and isinstance(exc, GateFailure) and str(exc) in IMAGE_STAGES:
+                manifest['gates'][name]['stage'] = IMAGE_STAGES[str(exc)]
     if args.runtime or args.models:
         try:manifest['tools']['compose']=output(compose+['version','--short']).strip()[:40]
         except GateFailure:manifest['tools']['compose']='UNKNOWN'
