@@ -148,9 +148,7 @@ endpoint/token bindings и временем. Без доказательств �
 Build key Bot API включает resolved revisions/digests и file-contract recipe,
 tests/configs. У downloads отдельный key с immutable Python base. Даже если Bot API
 переиспользуется из registry, текущий file gate проверяет точную пару образов снова.
-После gate и проверки Pages публикуются `tg-selfhost-botapi:build-<key>` и
-`tg-selfhost-botapi-downloads:build-<downloads-key>` в GHCR, затем без пересборки
-продвигаются их `latest`.
+После проверки обеих архитектур CI публикует отдельный индекс для каждого компонента. Индекс Bot API содержит digest совместимых observer и downloads.
 
 Отдельный `files.yml` выполняет полный unit discovery на чистом checkout, Compose
 combinations, state isolation, local/TLS/security integration и docs checks.
@@ -180,8 +178,7 @@ Workflow проверяет официальный исходник tdlib и dig
    volume gate.
 6. Собирает downloads, проверяет точную пару через synthetic local/TLS/security
    matrix и actual startup без сети, сохраняет IDs/source hashes и проверяет Pages.
-7. Публикует проверенные Bot API/downloads `build-<key>` и продвигает их `latest`
-   без пересборки. Повторно используемые сборки также проходят все проверки.
+7. Публикует образы прошедшей проверку архитектуры. После двух успешных проверок формирует индексы Bot API, observer и downloads и обновляет теги выпуска.
 
 Ошибка проверки оставляет прежний опубликованный `latest`. Из PR публикации нет.
 Наличие строки в бинарнике не заменяет проверку доставки реального webhook.
@@ -251,39 +248,20 @@ TDLib modes и настроенные UID/GID writer; reader используе�
 30 секунд и общий deadline могут прервать передачу; Range/resume и retention SLA
 не обещаются. Не вставляйте token-bearing paths в отчёты.
 
-Публикация в registry не перезапускает VPS. Выберите проверенный тег/digest через
-`BOTAPI_IMAGE` ? ??????????????? `OBSERVER_IMAGE` в `.env`. Каждая команда обновления должна использовать ровно тот
-же набор файлов Compose в том же порядке, что и установка. Выберите `COMPOSE_FILES`:
+Для обновления используйте тот же проект, `.env` и набор файлов Compose, с которыми запущена установка. Ниже приведён базовый профиль. Если включены non-root, files, observability или secrets, перечислите их в `COMPOSE_FILE` в обычном порядке. До остановки сохраните предыдущие digest и конфигурацию, проверьте доступность образов нового выпуска. Остановите приложение, записывающее данные, и выполните холодное резервное копирование по инструкции ниже.
 
 ```sh
-# base
-COMPOSE_FILES='-f docker-compose.yml'
-# base + build
-COMPOSE_FILES='-f docker-compose.yml -f docker-compose.build.yml'
-# base + nonroot
-COMPOSE_FILES='-f docker-compose.yml -f docker-compose.nonroot.yml'
-# base + nonroot + files
-COMPOSE_FILES='-f docker-compose.yml -f docker-compose.nonroot.yml -f docker-compose.files.yml'
-# base + nonroot + build
-COMPOSE_FILES='-f docker-compose.yml -f docker-compose.nonroot.yml -f docker-compose.build.yml'
-# base + nonroot + files + build
-COMPOSE_FILES='-f docker-compose.yml -f docker-compose.nonroot.yml -f docker-compose.files.yml -f docker-compose.build.yml'
+export COMPOSE_FILE=docker-compose.yml
+docker compose config --quiet && docker compose pull && docker compose stop
 ```
 
-Выберите только одну строку выше. Без слоёв nonroot/files identity сервера
-вернётся к `101:101`, состояние подключится из `./data`, а media mount исчезнет.
-Для установки из registry:
+После проверки резервной копии:
 
 ```sh
-docker compose $COMPOSE_FILES stop observer botapi
-# Сделайте согласованную копию фактического источника состояния и приватной конфигурации.
-docker compose $COMPOSE_FILES pull botapi observer gateway
-docker compose $COMPOSE_FILES up -d --force-recreate botapi observer gateway
-docker compose $COMPOSE_FILES logs --tail=100 botapi
+docker compose up -d --force-recreate --wait --wait-timeout 180 && docker compose ps
 ```
 
-Для локальной сборки замените `pull` на `build` с теми же выбранными файлами.
-Сохраните фактический источник состояния (`$BOTAPI_STATE_SOURCE` для nonroot,
+Для локальной сборки используйте файлы параметров и build overlay из [руководства](getting-started.md) при сборке и запуске. Сохраните фактический источник состояния (`$BOTAPI_STATE_SOURCE` для nonroot,
 `./data` для базовой модели), владельца выбранной identity сервера (по умолчанию `101:101`),
 endpoint и local mode.
 Не запускайте два процесса Bot API с одним каталогом данных. Для возврата старого
@@ -509,9 +487,7 @@ Build key охватывает все Python modules observer, JSON schema, heal
 Docker/Compose/nginx recipe. CI разрешает digest-pinned Python base observer,
 загружает оба точных кандидата и проверяет общий build-key label. Reuse требует
 повторной qualification; отсутствующий образ собирается, затем полная пара
-проверяется до публикации. PR ничего не публикует. `build-<key>` и
-`observer-build-<key>` — immutable входы deployment; latest aliases продвигаются
-после gates, их продвижение не атомарно.
+проверяется до публикации. Закрепите digest индекса Bot API и ссылки на сопутствующие образы из его аннотаций. Теги компонентов обновляются по отдельности.
 
 Изолированный gate запускается явно: `python3 tools/check_observability.py
 --botapi-image botapi-candidate:check --observer-image observer-candidate:check`.
@@ -585,8 +561,7 @@ settings; наблюдайте UP, остановите Bot API и получи�
 
 ## Обновление и rollback пары
 
-Закрепите BOTAPI_IMAGE как `build-<key>`, OBSERVER_IMAGE как
-`observer-build-<same-key>` либо точные digest. Сохраняйте project и Compose overrides:
+Задайте в BOTAPI_IMAGE и OBSERVER_IMAGE согласованные digest одного выпуска. Сохраните тот же проект и набор файлов Compose:
 
 ```sh
 docker compose -f docker-compose.yml -f docker-compose.observability.yml pull botapi observer gateway

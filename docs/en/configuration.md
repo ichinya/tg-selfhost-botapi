@@ -18,7 +18,7 @@ encrypted secret store. Set `TELEGRAM_API_ID_SECRET_PATH` and
 docker compose -f docker-compose.yml -f docker-compose.secrets.yml up -d
 ```
 
-For a local build insert `-f docker-compose.build.yml` before the secrets file.
+For a local build insert `-f docker-compose.build.yml` before the secrets file. Pass both env files from the [local build instructions](getting-started.md).
 The overlay removes inline credentials from the effective container environment.
 The existing environment-only configuration remains available.
 
@@ -138,7 +138,7 @@ override requires the non-root overlay and a prepared `BOTAPI_MEDIA_SOURCE`.
 For a tested build, set:
 
 ```text
-BOTAPI_IMAGE=ghcr.io/ichinya/tg-selfhost-botapi:build-<key>
+BOTAPI_IMAGE=ghcr.io/ichinya/tg-selfhost-botapi@sha256:<qualified-index-digest>
 ```
 
 An image digest can be used instead. The local build override uses
@@ -336,7 +336,7 @@ Before Compose up, prepare inputs on the Linux host:
 install -d -m 0700 .observability
 install -d -m 0755 .observability/runtime .observability/migration
 sudo install -d -o 101 -g 101 -m 0700 .observability/registry .observability/credentials
-docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d
 ```
 
 The observer shares only Bot API's network namespace. It runs as 101:101 with a

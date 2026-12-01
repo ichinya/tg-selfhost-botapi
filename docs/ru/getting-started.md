@@ -42,7 +42,7 @@ docker compose -f docker-compose.yml -f docker-compose.nonroot.yml -f docker-com
   -f docker-compose.downloads.yml up -d
 ```
 
-Для локальной сборки Bot API вставьте `-f docker-compose.build.yml` сразу после
+Для всех команд сборки ниже создайте файл параметров по примеру в разделе «Запуск» и передавайте `--env-file .env --env-file "$build_env"`. Для локальной сборки Bot API вставьте `-f docker-compose.build.yml` сразу после
 base и используйте `up -d --build`. Downloads-образ собирается отдельно:
 `docker build -f Dockerfile.downloads -t downloads-candidate:check .`.
 В `DOWNLOADS_IMAGE` задавайте candidate, прошедший file gate. API — порт 18080;
@@ -157,13 +157,15 @@ docker run --rm --user 2001:3000 --group-add 2000 \
 сохраняется при rename внутри файловой системы. Reader не получает Docker socket
 или права монтирования. Проверка не подтверждает реальную загрузку Telegram.
 
-До первой публикации в GHCR используйте локальную сборку:
+Для локальной сборки из клона Git создайте файл параметров сборки:
 
 ```sh
-docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+build_env=$(mktemp)
+python3 tools/image_inputs.py --build-env "$build_env" >/dev/null &&
+  docker compose --env-file .env --env-file "$build_env" -f docker-compose.yml -f docker-compose.build.yml up -d --build
 ```
 
-Когда готовый образ опубликован:
+Для установки из GHCR:
 
 ```sh
 docker compose pull
@@ -260,18 +262,29 @@ success дают отказ. При stats off глубина `http_handler_only`
 observer и недоступен через management gateway.
 
 ### Проверка VPS
-Registry проекта — GHCR. Public pull может быть анонимным; необязательный Docker Hub login решает access/rate limits этого registry и не переносит образ проекта. Используйте credential store или `--password-stdin`; различайте unauthorized, rate limit и сетевой отказ.
-Приватно выберите qualified immutable digest в BOTAPI_IMAGE и зафиксируйте точный порядок Compose overrides. На целевом host запишите `docker version`, `docker compose version`, затем выполните `docker compose config --quiet`, `docker compose pull`, `docker compose up -d` и проверьте image IDs, health и опубликованные listeners. Необязательная local build использует reviewed source/base inputs и APK refresh ID; успешная локальная сборка не означает qualified release.
-Порты базы: Bot API 8081 внутри, gateway 18080 на loopback host. Management 18081 существует только с явным observability overlay; downloads использует отдельный контракт. Compose-набор закрепляет внутренний API port 8081. При прямом запуске binary менять его можно только вместе с gateway/download upstreams.
-Проверяйте readiness без токенов бота. Сохраняйте только безопасную version/image/network metadata. VPS pull/build/run и реальная Telegram delivery остаются отдельными NOTRUN gates до фактического выполнения.
+
+Образ Bot API публикуется в GHCR. Для первого скачивания публичных образов попробуйте анонимный pull. Ответ `unauthorized` означает, что нужно проверить имя образа и права в нужном реестре. При ограничении Docker Hub (`429`) войдите командой `docker login` или передайте токен из приватного файла через stdin. При DNS-, TLS-ошибке или таймауте проверьте соединение VPS с реестром.
+
+```sh
+docker login --username "$DOCKERHUB_USER" --password-stdin < "$DOCKERHUB_TOKEN_FILE"
+```
+
+Сначала задайте проверенный digest в `BOTAPI_IMAGE` для выбранного выпуска. На хосте с заполненным `.env` выполните базовую проверку. Для установки с дополнительными файлами Compose используйте тот же набор и порядок во всех командах.
+
+```sh
+docker version --format '{{.Server.Version}}'
+docker compose version
+docker compose config --format json | python3 tools/check_compose_models.py --check-credentials &&
+  docker compose pull &&
+  docker compose up -d --wait --wait-timeout 180 &&
+  docker inspect --format '{{.State.Health.Status}} {{.Image}}' "$(docker compose ps -q botapi)" &&
+  docker compose port gateway 80
+curl --silent --show-error --max-time 5 http://127.0.0.1:18080/ |
+  jq -e '.ok == false and .error_code == 404'
+```
+
+Ожидайте `healthy`, ID образа, `127.0.0.1:18080` и `true`. Для установки со сборкой выполните приведённый выше пример с `build_env` и затем те же проверки готовности. Корневой запрос выполняется без токена бота.
 
 ### Три профиля приложения
-Untracked layout examples/profiles соседнего #15 здесь superseded: используем shipped examples/files и принятый handler, чтобы не вводить конкурирующий ingress/credential contract.
 
-| Приложение | API и файлы | Граница | Проверка |
-| --- | --- | --- | --- |
-| На host | loopback :18080; per-bot RO media mapping и examples/files/local_reader.py | одинаковые numeric UID/GID, только dedicated media | existing file fixture + local reader |
-| В Docker рядом | gateway:80; examples/files/compose.local.yml и per-bot RO mount | без state mount, согласованные permissions | merged Compose + exact-image file fixture |
-| Удалённое | защищённый HTTPS ingress; examples/files/remote_client.py POST download | независимый download credential, TLS verification, без общего server pathname | existing authenticated/TLS file fixture |
-
-Везде одинаковые base/nonroot/files overrides в опубликованном порядке; secrets overlay при включении идёт последним. Поддержка платформы требует native platform/kernel qualification. Config validation не доказывает startup или доступ к файлам.
+[Хост, приложение в Docker и удалённый клиент через HTTPS](https://github.com/ichinya/tg-selfhost-botapi/blob/main/examples/files/README.md#deployment-profiles)

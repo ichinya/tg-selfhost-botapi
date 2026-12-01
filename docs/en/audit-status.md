@@ -5,6 +5,10 @@ translation: /docs/ru/audit-status.html
 
 # Audit acceptance
 
+As of 1 December, main includes PRs #37, #38 and #45. Issues #19, #22 and #23 are closed. See [Actions](https://github.com/ichinya/tg-selfhost-botapi/actions/workflows/image.yml) for release qualification. The table below records the earlier candidate.
+
+## Historical snapshot from 14 November 2026
+
 Candidate base: `f490df7562bd4f054066d5b0a5a8bfbefa6bdff5` (merged PR #44).
 
 Issue closure is distinct from technical acceptance. All runtime/live results below remain NOTRUN until exact-candidate receipts exist.

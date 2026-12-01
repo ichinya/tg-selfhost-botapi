@@ -31,12 +31,12 @@ def runtime(image, gateway, layout='base'):
         state.mkdir(); restored.mkdir()
         durable = {'state': (state, restored, '/var/lib/telegram-bot-api')}
         scratch = []
-        config = {'networks': {'default': {'internal': True}}, 'services': {
+        config = {'networks': {'default': {'internal': True}, 'client': {}}, 'services': {
             'botapi': {'image': image, 'cpus': 1, 'mem_limit': '512m',
                 'environment': {'TELEGRAM_API_ID': '12345', 'TELEGRAM_API_HASH': '0123456789abcdef0123456789abcdef', 'TELEGRAM_LOCAL': 'true'},
                 'volumes': [f'{state}:/var/lib/telegram-bot-api'], 'stop_grace_period': '2m',
                 'healthcheck': {'test': ['CMD', '/usr/local/bin/botapi-healthcheck'], 'interval': '2s', 'timeout': '3s', 'retries': 10}},
-            'gateway': {'image': gateway, 'cpus': 0.5, 'mem_limit': '128m',
+            'gateway': {'image': gateway, 'networks': ['default', 'client'], 'cpus': 0.5, 'mem_limit': '128m',
                 'ports': ['127.0.0.1::80'], 'volumes': [f'{ROOT / "nginx.conf"}:/etc/nginx/conf.d/default.conf:ro', f'{ROOT / "nginx-main.conf"}:/etc/nginx/nginx.conf:ro'],
                 'depends_on': {'botapi': {'condition': 'service_healthy'}}}}}
         if layout == 'nonroot-split':
@@ -81,6 +81,9 @@ def runtime(image, gateway, layout='base'):
             validate_shutdown([json.loads(line) for line in raw.splitlines()], actual)
             return round(time.monotonic() - start, 3)
         save()
+        saved_config = path.read_bytes()
+        config_sha256 = hashlib.sha256(saved_config).hexdigest()
+        candidate_id = run('docker', 'image', 'inspect', '--format', '{{.Id}}', image)
         try:
             run(*compose, 'up', '-d', '--wait', '--wait-timeout', '180')
             gateway_check()
@@ -121,7 +124,7 @@ def runtime(image, gateway, layout='base'):
                 restored_archive = subprocess.check_output(['docker', 'run', '--rm', '--network', 'none', '-v', f'{destination}:/state:ro', '--entrypoint', 'tar', image, '-cpf', '-', '-C', '/state', '.'], timeout=60)
                 if archive_manifest(restored_archive) != trees[name]:
                     raise ValueError('Full restored tree/content/ownership differs from snapshot')
-            config['services']['botapi']['healthcheck'] = {'test': ['CMD', '/usr/local/bin/botapi-healthcheck'], 'interval': '2s', 'timeout': '3s', 'retries': 10}
+            config = json.loads(saved_config)
             config['services']['botapi']['volumes'] = [f'{destination}:{target}' for source, destination, target in durable.values()]
             if scratch:
                 config['services']['botapi']['volumes'].append(f'{scratch[1]}:/tmp/telegram-bot-api')
@@ -133,8 +136,11 @@ def runtime(image, gateway, layout='base'):
             if layout == 'nonroot-split' and run(*compose, 'exec', '-T', '--user', '101:101', 'botapi', 'cat',
                     '/var/lib/telegram-bot-api-files/release-rehearsal') != 'media-fixture':
                 raise ValueError('Restored media differs')
+            container_id = run(*compose, 'ps', '-q', 'botapi')
+            if run('docker', 'inspect', '--format', '{{.Image}}', container_id) != candidate_id:
+                raise ValueError('Restored container image differs from the original candidate')
             stop_clean()
-            return {'layout': layout, 'runtime_smoke': 'PASS', 'restore_rehearsal': 'PASS', 'readiness_abort': 'PASS',
+            return {'layout': layout, 'image_id': candidate_id, 'config_sha256': config_sha256, 'runtime_smoke': 'PASS', 'restore_rehearsal': 'PASS', 'readiness_abort': 'PASS',
                     'archives_sha256': checksums,
                     'full_tree_sha256': hashlib.sha256(json.dumps(trees, sort_keys=True).encode()).hexdigest(),
                     'shutdown_seconds': elapsed, 'live_delivery': 'NOTRUN', 'production_state': 'UNKNOWN'}
