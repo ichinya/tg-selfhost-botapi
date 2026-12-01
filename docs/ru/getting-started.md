@@ -279,8 +279,13 @@ docker compose config --format json | python3 tools/check_compose_models.py --ch
   docker compose up -d --wait --wait-timeout 180 &&
   docker inspect "$(docker compose ps -q botapi)" | jq -r '.[] | [.State.Health.Status, .Image] | @tsv' &&
   docker compose port gateway 80
-curl --silent --show-error --max-time 5 http://127.0.0.1:18080/ |
-  jq -e '.ok == false and .error_code == 404'
+(
+  set -e
+  body=$(mktemp)
+  trap 'rm -f "$body"' EXIT
+  code=$(curl --noproxy '*' --silent --show-error --max-time 5 --output "$body" --write-out '%{http_code}' http://127.0.0.1:18080/)
+  test "$code" = 404 && jq -e '.ok == false and .error_code == 404' "$body"
+)
 ```
 
 Ожидайте `healthy`, ID образа, `127.0.0.1:18080` и `true`. Для установки со сборкой выполните приведённый выше пример с `build_env` и затем те же проверки готовности. Корневой запрос выполняется без токена бота.

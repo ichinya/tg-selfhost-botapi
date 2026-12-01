@@ -282,8 +282,13 @@ docker compose config --format json | python3 tools/check_compose_models.py --ch
   docker compose up -d --wait --wait-timeout 180 &&
   docker inspect "$(docker compose ps -q botapi)" | jq -r '.[] | [.State.Health.Status, .Image] | @tsv' &&
   docker compose port gateway 80
-curl --silent --show-error --max-time 5 http://127.0.0.1:18080/ |
-  jq -e '.ok == false and .error_code == 404'
+(
+  set -e
+  body=$(mktemp)
+  trap 'rm -f "$body"' EXIT
+  code=$(curl --noproxy '*' --silent --show-error --max-time 5 --output "$body" --write-out '%{http_code}' http://127.0.0.1:18080/)
+  test "$code" = 404 && jq -e '.ok == false and .error_code == 404' "$body"
+)
 ```
 
 Expect `healthy`, an image ID, `127.0.0.1:18080` and `true`. For a source installation use the local build procedure above and repeat the same readiness checks. The root request requires no bot token.
