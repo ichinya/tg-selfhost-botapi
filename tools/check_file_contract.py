@@ -278,6 +278,14 @@ def exercise(botapi_image, downloads_image, report):
                 except subprocess.CalledProcessError as exc:
                     report['failed_fixture'] = service
                     report['fixture_exit_code'] = exc.returncode
+                    for line in (exc.stdout or '').splitlines():
+                        try:
+                            detail = json.loads(line)
+                        except ValueError:
+                            continue
+                        if (isinstance(detail, dict) and detail.get('status') == 'FAIL'
+                                and type(detail.get('fixture_line')) is int):
+                            report['fixture_line'] = detail['fixture_line']
                     raise
                 lines = [line for line in output.splitlines() if line.startswith('{')]
                 if not lines or json.loads(lines[-1]).get('status') != 'PASS':
@@ -299,10 +307,12 @@ def exercise(botapi_image, downloads_image, report):
             help_text = command(compose + ['run', '--rm', '--no-deps', 'actual', '--help'], env, include_stderr=True)
             if '--files-dir' not in help_text: raise ValueError('candidate lacks files-dir')
             command(compose + ['up', '-d', 'actual'], env)
+            # This fixture boots with a fresh named volume. The entrypoint creates
+            # private roots with 0700, unlike a pre-provisioned shared media root.
             probe = ('test "$(awk \'/^Uid:/ {print $3}\' /proc/1/status)" = 101 && '
                      'test "$(awk \'/^Gid:/ {print $3}\' /proc/1/status)" = 101 && '
                      'test "$(stat -c %u:%g /var/lib/telegram-bot-api-files)" = 101:101 && '
-                     'test "$(stat -c %a /var/lib/telegram-bot-api-files)" = 770 && '
+                     'test "$(stat -c %a /var/lib/telegram-bot-api-files)" = 700 && '
                      'tr \'\\0\' \'\\n\' </proc/1/cmdline | grep -qx -- --files-dir=/var/lib/telegram-bot-api-files')
             for attempt in range(30):
                 try:
@@ -310,7 +320,10 @@ def exercise(botapi_image, downloads_image, report):
                     break
                 except subprocess.CalledProcessError:
                     time.sleep(0.25)
-            else: raise ValueError('actual startup not verified')
+            else:
+                report['actual_startup'] = 'FAIL'
+                report['failed_fixture'] = 'actual'
+                raise ValueError('actual startup not verified')
             for service, role in (('actual', 'botapi'), ('downloads', 'downloads')):
                 identifier = command(compose + ['ps', '-q', service], env).strip()
                 metadata = json.loads(command(['docker', 'inspect', identifier], env))[0]

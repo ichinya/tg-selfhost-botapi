@@ -11,6 +11,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 import unittest
 from tools.file_access import Root, FileAccessError
 
@@ -234,5 +235,8 @@ if __name__ == '__main__':
         try:
             {'setup': setup, 'local': local, 'remote': remote, 'kernel': kernel, 'mountcheck': mountcheck}[action]()
             print(json.dumps({'case': action, 'status': 'PASS'}))
-        except Exception:
-            print(json.dumps({'case': action, 'status': 'FAIL'})); sys.exit(1)
+        except Exception as exc:
+            frames = traceback.extract_tb(exc.__traceback__)
+            line = next(frame.lineno for frame in reversed(frames) if frame.filename == __file__)
+            print(json.dumps({'case': action, 'status': 'FAIL', 'fixture_line': line}))
+            sys.exit(1)
