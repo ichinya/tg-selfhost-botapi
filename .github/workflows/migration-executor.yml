@@ -1,11 +1,6 @@
 name: Migration executor
 on:
   pull_request:
-    paths:
-      - '.github/workflows/migration-executor.yml'
-      - 'docker-entrypoint.sh'
-      - 'migrate_off_to_self.sh'
-      - 'tools/*.sh'
   push:
     branches: [main]
   workflow_dispatch:
