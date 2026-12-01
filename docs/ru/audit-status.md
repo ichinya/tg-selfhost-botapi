@@ -7,6 +7,8 @@ translation: /docs/en/audit-status.html
 
 На 1 декабря в `main` включены PR #37, #38 и #45, задачи #19, #22 и #23 закрыты. Состояние выпуска и результаты проверок смотрите в [Actions](https://github.com/ichinya/tg-selfhost-botapi/actions/workflows/image.yml). Сведения ниже зафиксированы для указанной тогда базы.
 
+[Digest принятого выпуска и результаты проверки](https://github.com/ichinya/tg-selfhost-botapi/blob/main/image-release.lock.json) · [Исправления установки и миграции в PR #46](https://github.com/ichinya/tg-selfhost-botapi/pull/46)
+
 ## Исторический срез на 14 ноября 2026 года
 
 Candidate base: `f490df7562bd4f054066d5b0a5a8bfbefa6bdff5` (merged PR #44).
