@@ -215,6 +215,34 @@ def source_hashes():
             for name in sorted(set(RECIPE + DOWNLOADS_RECIPE))}
 
 
+def check_candidate_help(image, env):
+    marker = 'FILE_CONTRACT_SAMPLE'
+    run = ['docker', 'run', '--rm', '--network', 'none',
+           '-e', 'TELEGRAM_API_ID=12345', '-e', 'TELEGRAM_API_HASH=' + marker]
+    help_text = command(run + [image, '--help'], env, include_stderr=True)
+    if (not help_text.startswith('Usage: telegram-bot-api ')
+            or '--files-dir=<arg>' not in help_text or marker in help_text):
+        raise ValueError('candidate help unavailable or contains caller data')
+    if command(run + [image, '-h'], env, include_stderr=True) != help_text:
+        raise ValueError('short help differs from long help')
+
+    # Invoke the packaged binary with a caller-provided program name.
+    binary = run + ['--entrypoint', 'sh', image, '-c',
+                    'exec -a "$0" /usr/local/bin/telegram-bot-api "$@"', marker]
+    if command(binary + ['--help'], env, include_stderr=True) != help_text:
+        raise ValueError('caller-controlled program name changes public help')
+    mixed = command(binary + ['--help', '--api-hash=' + marker], env, include_stderr=True)
+    if marker in mixed or 'Usage:' in mixed:
+        raise ValueError('mixed arguments bypass diagnostic redaction')
+    try:
+        command(binary + ['--' + marker], env, include_stderr=True)
+    except subprocess.CalledProcessError as exc:
+        error = (exc.stdout or '') + (exc.stderr or '')
+        if exc.returncode == 1 and marker not in error and 'Usage:' not in error:
+            return
+    raise ValueError('invalid argument did not receive a redacted error')
+
+
 def exercise(botapi_image, downloads_image, report):
     if not botapi_image or not downloads_image:
         raise NotRun('exact Bot API and downloads images are required')
@@ -260,6 +288,9 @@ def exercise(botapi_image, downloads_image, report):
     if entrypoint_hash != report['source_sha256']['docker-entrypoint.sh']:
         raise ValueError('Bot API entrypoint does not contain this candidate')
     report['packaged_sources'] = 'PASS'
+    report['candidate_help'] = 'FAIL'
+    check_candidate_help(botapi_image, env)
+    report['candidate_help'] = 'PASS'
     with tempfile.TemporaryDirectory(prefix=project) as directory:
         context = Path(directory)
         files = ['tools/file_access.py', 'tools/file_contract.py', 'tools/download_server.py',
@@ -304,11 +335,9 @@ def exercise(botapi_image, downloads_image, report):
                 "import os; s=open('/proc/1/status').read(); n=int(next(l.split()[1] for l in s.splitlines() if l.startswith('VmRSS:'))); assert n<131072; assert len(os.listdir('/proc/1/fd'))<32"], env)
             report['resources'] = 'PASS'
             report['synthetic'] = 'PASS'
-            help_text = command(compose + ['run', '--rm', '--no-deps', 'actual', '--help'], env, include_stderr=True)
-            if '--files-dir' not in help_text: raise ValueError('candidate lacks files-dir')
             command(compose + ['up', '-d', 'actual'], env)
-            # This fixture boots with a fresh named volume. The entrypoint creates
-            # private roots with 0700, unlike a pre-provisioned shared media root.
+            # Docker initially copies the image directory mode (0770) into this
+            # empty volume. The root entrypoint initializes empty roots to 0700.
             probe = ('test "$(awk \'/^Uid:/ {print $3}\' /proc/1/status)" = 101 && '
                      'test "$(awk \'/^Gid:/ {print $3}\' /proc/1/status)" = 101 && '
                      'test "$(stat -c %u:%g /var/lib/telegram-bot-api-files)" = 101:101 && '
