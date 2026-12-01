@@ -7,9 +7,6 @@ on:
       - 'nginx-main.conf'
       - 'docker-compose*.yml'
       - 'tools/*gateway_upload*'
-      - 'tools/doctor*'
-      - 'tools/test_doctor*.py'
-      - 'tools/check_doctor.py'
       - 'docs/**'
       - 'CONTRIBUTING.md'
       - '.github/workflows/gateway-upload-acceptance.yml'
@@ -75,10 +72,6 @@ jobs:
               'revision': '${{ github.sha }}', 'project': os.environ['UPLOAD_PROJECT']
           }))
           PY
-      - name: Isolated doctor synthetic runtime
-        timeout-minutes: 12
-        working-directory: ${{ runner.temp }}/issue4-candidate
-        run: timeout 660 python3 tools/check_doctor.py
       - name: Complete transport matrix (real pauses and full sizes)
         timeout-minutes: 47
         working-directory: ${{ runner.temp }}/issue4-candidate

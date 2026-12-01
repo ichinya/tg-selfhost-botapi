@@ -1,15 +1,63 @@
 name: File contract
 on:
+  pull_request:
+    paths:
+      - '.github/workflows/files.yml'
+      - 'Dockerfile*'
+      - 'docker-compose*.yml'
+      - 'examples/files/**'
+      - 'nginx*.conf'
+      - 'tools/*file*.py'
+      - 'tools/*download*.py'
+      - 'tools/fixtures/files/**'
   push:
     branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
+  file-fixtures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      FILE_FIXTURE_IMAGE: python:3.12-slim@sha256:4840d514c583a4d3d8cad3940e68dee6f0f6f3635c12fcd0a3d74c21a5b93a54
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check file contract fixtures
+        run: python3 -m unittest discover -s tools -p 'test_check_file_contract.py'
+      - name: Check kernel service with its synthetic file mount
+        env:
+          FILE_NGINX_IMAGE: unused
+          BOTAPI_TEST_IMAGE: unused
+          DOWNLOADS_TEST_IMAGE: unused
+          FIXTURE_NGINX: ./unused
+          FIXTURE_NGINX_MAIN: ./unused
+          FIXTURE_TLS_CONFIG: ./unused
+        run: |
+          project="file-kernel-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          compose=(docker compose -p "$project" -f tools/fixtures/files/compose.full.yml)
+          trap '"${compose[@]}" down --volumes' EXIT
+          run=(run --rm --no-deps -v "$GITHUB_WORKSPACE:/app:ro" -w /app -e PYTHONDONTWRITEBYTECODE=1)
+          "${compose[@]}" "${run[@]}" --entrypoint python setup -c 'from tools.fixtures.files.runtime import setup_kernel_probe; setup_kernel_probe()'
+          "${compose[@]}" "${run[@]}" --entrypoint sh kernel -ec '
+            test -n "$FILE_ACCESS_BIND_TEST"
+            python -m unittest tools.test_file_access.KernelTests.test_private_secret_file_bind_mount
+          '
+      - name: File bind mount regression
+        run: |
+          printf SYNTHETIC_BIND_SECRET > "$RUNNER_TEMP/file-contract-secret"
+          chmod 600 "$RUNNER_TEMP/file-contract-secret"
+          docker run --rm --network none --cpus 1 --memory 256m --pids-limit 64 --user "$(id -u):$(id -g)" \
+            -v "$GITHUB_WORKSPACE:/src:ro" \
+            --mount "type=bind,src=$RUNNER_TEMP/file-contract-secret,dst=/run/secrets/bot-token,readonly" \
+            -e FILE_ACCESS_BIND_TEST=/run/secrets/bot-token -w /src "$FILE_FIXTURE_IMAGE" \
+            python -m unittest tools.test_file_access.KernelTests.test_private_secret_file_bind_mount
+
   qualify:
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: file-fixtures
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
@@ -24,16 +72,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y bash curl jq
           timeout 600 python3 -m unittest discover -s tools -p 'test_*.py' -v
-      - name: File bind mount regression
-        run: |
-          export APK_REFRESH_ID=v1-2000-01-01-g0
-          printf SYNTHETIC_BIND_SECRET > "$RUNNER_TEMP/file-contract-secret"
-          chmod 600 "$RUNNER_TEMP/file-contract-secret"
-          docker run --rm --network none --cpus 1 --memory 256m --pids-limit 64 --user "$(id -u):$(id -g)" \
-            -v "$GITHUB_WORKSPACE:/src:ro" \
-            --mount "type=bind,src=$RUNNER_TEMP/file-contract-secret,dst=/run/secrets/bot-token,readonly" \
-            -e FILE_ACCESS_BIND_TEST=/run/secrets/bot-token -w /src python:3.12-slim \
-            python -m unittest tools.test_file_access.KernelTests.test_private_secret_file_bind_mount
       - name: Compose combinations
         env:
           API_ID: '12345'

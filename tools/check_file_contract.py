@@ -273,7 +273,12 @@ def exercise(botapi_image, downloads_image, report):
         try:
             command(['docker', 'build', '-t', env['FILE_FIXTURE_IMAGE'], str(context)], env, timeout=300)
             def once(service, *args):
-                output = command(compose + ['run', '--rm', '--no-deps', service, *args], env, timeout=120)
+                try:
+                    output = command(compose + ['run', '--rm', '--no-deps', service, *args], env, timeout=120)
+                except subprocess.CalledProcessError as exc:
+                    report['failed_fixture'] = service
+                    report['fixture_exit_code'] = exc.returncode
+                    raise
                 lines = [line for line in output.splitlines() if line.startswith('{')]
                 if not lines or json.loads(lines[-1]).get('status') != 'PASS':
                     raise ValueError('missing fixture evidence')

@@ -93,8 +93,12 @@ class StackRunner:
                 main=(Path(__file__).resolve().parents[1]/'nginx-main.conf').read_text()
                 server=(Path(__file__).resolve().parents[1]/'nginx.conf').read_text() + ("\nserver { " + alias + " }" if alias else "")
                 return 0, main.replace('include /etc/nginx/conf.d/*.conf;',server).encode()
+            if argv[-2:] == ["cat", "/proc/1/status"]:
+                return 0, b"Uid:\t101\t101\t101\t101\nGid:\t101\t101\t101\t101\nGroups:\t101\n"
             if any("DOCTOR_ARGV" in value for value in argv):
-                return 0, b"/usr/local/bin/telegram-bot-api\nUid:\t101\t101\t101\t101\nGid:\t101\t101\t101\t101\nGroups:\t101\n\nDOCTOR_ARGV\ntelegram-bot-api\0--dir=/var/lib/telegram-bot-api\0--temp-dir=/tmp/telegram-bot-api\0--http-port=8081\0--local\0"
+                if argv[2:4] != ["--user", "101:101"]:
+                    return 1, b""
+                return 0, b"/usr/local/bin/telegram-bot-api\n\nDOCTOR_ARGV\ntelegram-bot-api\0--dir=/var/lib/telegram-bot-api\0--temp-dir=/tmp/telegram-bot-api\0--http-port=8081\0--local\0"
             if any("stat -f" in value for value in argv):
                 return 0, b"1:2\nsynthetic-fs 4096 9999999 999999\n101\n101\n101\nDOCTOR_MOUNTINFO\n1 0 0:1 / / rw - ext4 /synthetic rw\n"
             if "timeout" in argv:

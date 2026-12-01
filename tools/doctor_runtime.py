@@ -14,6 +14,9 @@ import hashlib
 from urllib.parse import urlsplit
 
 
+PROCESS_COMMAND = r'''readlink /proc/1/exe; printf '\nDOCTOR_ARGV\n'; cat /proc/1/cmdline'''
+
+
 STORAGE_METADATA = r'''set -eu
 test -d "$1" || exit 20
 test "$(readlink -f "$1")" = "$1" || exit 21
@@ -563,10 +566,19 @@ class Installation:
         try:
             # Raw argv and status are kept in memory only. PID 1 must be the server,
             # or the explicitly identified synthetic integration interpreter.
-            raw = self.exec("botapi", "sh", "-c", 'readlink /proc/1/exe; cat /proc/1/status; printf "\\nDOCTOR_ARGV\\n"; cat /proc/1/cmdline')
-            head, argv_raw = raw.split(b"\nDOCTOR_ARGV\n", 1)
-            lines = head.decode("utf-8").splitlines()
-            executable = lines[0]
+            lines = self.exec("botapi", "cat", "/proc/1/status").decode("ascii").splitlines()
+            values = dict(line.split(":", 1) for line in lines if ":" in line)
+            uid, gid = values["Uid"].split(), values["Gid"].split()
+            groups = sorted(int(g) for g in values["Groups"].split())
+            if len(uid) != 4 or len(gid) != 4 or len(set(uid)) != 1 or len(set(gid)) != 1:
+                raise ValueError
+            if not uid[1].isascii() or not uid[1].isdecimal() or not gid[1].isascii() or not gid[1].isdecimal():
+                raise ValueError
+            # Root in a default container lacks SYS_PTRACE. Inspect the executable
+            # as PID 1's own filesystem identity after the entrypoint drops privileges.
+            raw = self.exec("botapi", "sh", "-ec", PROCESS_COMMAND, user=f"{uid[1]}:{gid[1]}")
+            executable_raw, argv_raw = raw.split(b"\nDOCTOR_ARGV\n", 1)
+            executable = executable_raw.decode("utf-8").rstrip("\n")
             argv = [a.decode("utf-8") for a in argv_raw.split(b"\0") if a]
             synthetic = self.image_data["botapi"].get("Config", {}).get("Labels", {}).get("io.tg-selfhost.doctor-fixture") == "synthetic"
             if executable.rsplit("/", 1)[-1] == "telegram-bot-api":
@@ -575,11 +587,6 @@ class Installation:
                 flags = process_flags(argv[2:])
                 self.add("synthetic_runtime", "pass", "synthetic_fixture", "Synthetic process: this run does not verify the Telegram binary.", required=False, severity="info")
             else:
-                raise ValueError
-            values = dict(line.split(":", 1) for line in lines[1:] if ":" in line)
-            uid, gid = values["Uid"].split(), values["Gid"].split()
-            groups = sorted(int(g) for g in values["Groups"].split())
-            if len(uid) != 4 or len(gid) != 4 or len(set(uid)) != 1 or len(set(gid)) != 1:
                 raise ValueError
             self.process = {"uid": int(uid[1]), "gid": int(gid[1]), "groups": groups, "flags": flags,
                             "work": flags.get("dir"), "temp": flags.get("temp-dir"),

@@ -1,15 +1,34 @@
 name: Migration executor
 on:
+  pull_request:
+    paths:
+      - '.github/workflows/migration-executor.yml'
+      - 'docker-entrypoint.sh'
+      - 'migrate_off_to_self.sh'
+      - 'tools/*.sh'
   push:
     branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
+  shellcheck:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Lint migration and runtime scripts
+        run: |
+          if ! command -v shellcheck >/dev/null; then
+            sudo apt-get update && sudo apt-get install -y shellcheck
+          fi
+          shellcheck migrate_off_to_self.sh tools/migration_adapter.sh tools/migration_executor.sh docker-entrypoint.sh tools/botapi_healthcheck.sh
+
   executor-acceptance:
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: shellcheck
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -29,7 +48,7 @@ jobs:
       - name: Explicit shell safety prerequisites
         run: |
           sudo apt-get update
-          sudo apt-get install -y jq curl openssl shellcheck
+          sudo apt-get install -y jq curl openssl
           test "$(id -u)" -ne 0
       - name: Require tracked dependencies and POSIX safety acceptance
         run: |
@@ -48,7 +67,6 @@ jobs:
           sh -n docker-entrypoint.sh
           sh -n tools/botapi_healthcheck.sh
           sh -n tools/fixtures/migration/fake-bot-api.sh
-          shellcheck migrate_off_to_self.sh tools/migration_adapter.sh tools/migration_executor.sh docker-entrypoint.sh tools/botapi_healthcheck.sh
           git diff --check
       - name: Validate Compose models with fixture credentials and private files
         run: |

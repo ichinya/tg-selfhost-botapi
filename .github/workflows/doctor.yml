@@ -15,6 +15,7 @@ on:
       - 'docker-compose*.yml'
       - 'nginx.conf'
       - 'nginx-main.conf'
+      - 'nginx.observability.conf'
   push:
     branches: [main]
     paths:
@@ -31,6 +32,7 @@ on:
       - 'docker-compose*.yml'
       - 'nginx.conf'
       - 'nginx-main.conf'
+      - 'nginx.observability.conf'
   workflow_dispatch:
 permissions:
   contents: read
@@ -57,6 +59,10 @@ jobs:
         run: |
           docker compose config --quiet
           docker compose -f docker-compose.yml -f docker-compose.build.yml config --quiet
+      - name: Check synthetic startup and readiness before merge
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 8
+        run: python3 tools/check_doctor.py --safe-only
   runtime:
     if: >-
       github.ref == 'refs/heads/main' &&
