@@ -18,6 +18,8 @@ class RunnerTests(unittest.TestCase):
         self.assertLess(workflow.index("- name: Load existing immutable candidate"), gate)
         self.assertLess(gate, export)
         native = workflow[workflow.index('  image:'):export]
+        self.assertIn('actions/jekyll-build-pages', workflow[:workflow.index('  apk-refresh:')])
+        self.assertNotIn('actions/jekyll-build-pages', native)
         self.assertNotIn('packages: write', native)
         self.assertNotIn('    if:', native[:native.index('    strategy:')])
         self.assertIn('tools/check_nonroot.py --image "$candidate_id"', native)

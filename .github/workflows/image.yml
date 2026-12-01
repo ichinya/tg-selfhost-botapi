@@ -39,6 +39,16 @@ jobs:
       - name: Fix the input time for both architectures
         id: clock
         run: echo "inputs_at=$(date -u +%Y-%m-%dT%H:%M:%S+00:00)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build Pages before promotion
+        uses: actions/jekyll-build-pages@v1
+        with:
+          source: ./
+          destination: ./.site-check
+      - name: Check rendered docs and private exclusions
+        run: python3 tools/check_docs.py .site-check
 
   apk-refresh:
     needs: prepare
@@ -130,6 +140,7 @@ jobs:
             --snapshot "$RUNNER_TEMP/image-inputs.json" >> "$GITHUB_OUTPUT"
       - name: Check previously published build
         id: existing
+        working-directory: ${{ runner.temp }}
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:
           BUILD_FINGERPRINT: ${{ steps.inputs.outputs.build_key }}
@@ -288,13 +299,6 @@ jobs:
         run: |
           docker buildx build --load --target sender-test --build-arg BOT_API_REVISION="${{ steps.inputs.outputs.bot_api_revision }}" --build-arg ALPINE_IMAGE="${{ steps.inputs.outputs.alpine_image }}" --build-arg APK_REFRESH_ID="${{ steps.inputs.outputs.apk_refresh_id }}" --build-arg BUILD_JOBS=1 -t sender-candidate:check .
           docker run --rm --network none sender-candidate:check
-      - name: Build Pages before promotion
-        uses: actions/jekyll-build-pages@v1
-        with:
-          source: ./
-          destination: ./.site-check
-      - name: Check rendered docs and private exclusions
-        run: python3 tools/check_docs.py .site-check
       - name: Save qualified images for publication
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: |
