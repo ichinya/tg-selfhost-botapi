@@ -500,15 +500,21 @@ class Installation:
             self.add("compose_snapshot", "pass" if same_model else "unknown", "consistent" if same_model else "runtime_changed", "Effective Compose model was checked again at the end.")
         for service, container in self.containers.items():
             current = self.json(["docker", "inspect", container["Id"]])[0]
-            same = same_model and runtime_identity(current) == runtime_identity(container)
+            reason = "consistent"
+            if not same_model:
+                reason = "compose_model_changed"
+            elif runtime_identity(current) != runtime_identity(container):
+                reason = "container_identity_changed"
             if service == "gateway" and self.nginx_snapshot is not None:
                 raw = self.exec("gateway", "sh", "-c", "nginx -T 2>/dev/null")
-                same = same and hashlib.sha256(raw).digest() == self.nginx_snapshot
-            if not same:
+                if hashlib.sha256(raw).digest() != self.nginx_snapshot:
+                    reason = "nginx_config_changed"
+            if reason != "consistent":
                 for finding in self.checks:
                     if finding["id"].startswith(self.role + ".") and finding["status"] == "pass":
                         finding.update(status="unknown", reason_code="runtime_changed", message="Runtime changed after this evidence was collected.")
-            self.add(service + ".snapshot", "pass" if same else "unknown", "consistent" if same else "runtime_changed", "Container identity was checked again at the end.", required=service in {"botapi", "gateway"})
+            self.add(service + ".snapshot", "pass" if reason == "consistent" else "unknown", reason,
+                     "Container identity was checked again at the end.", required=service in {"botapi", "gateway"})
 
     def exec(self, service, program, *args, user=None):
         container = self.containers[service]
