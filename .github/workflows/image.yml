@@ -243,11 +243,15 @@ jobs:
         env:
           BUILD_FINGERPRINT: ${{ steps.inputs.outputs.build_key }}
           BOT_API_REVISION: ${{ steps.inputs.outputs.bot_api_revision }}
+          BOT_API_VERSION: ${{ steps.inputs.outputs.bot_api_version }}
           APK_REFRESH_ID: ${{ steps.inputs.outputs.apk_refresh_id }}
         run: |
           candidate_id=$(docker image inspect --format '{{.Id}}' botapi-candidate:check)
           test "$(docker image inspect --format '{{index .Config.Labels "io.tg-selfhost.build-key"}}' "$candidate_id")" = "$BUILD_FINGERPRINT"
           test "$(docker image inspect --format '{{index .Config.Labels "io.tg-selfhost.bot-api-revision"}}' "$candidate_id")" = "$BOT_API_REVISION"
+          test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$candidate_id")" = "$BOT_API_REVISION"
+          test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$candidate_id")" = "$BOT_API_VERSION"
+          test "$(docker image inspect --format '{{index .Config.Labels "io.tg-selfhost.wrapper-revision"}}' "$candidate_id")" = "$GITHUB_SHA"
           sh -n tools/fixtures/nonroot/media-probe.sh
           sh -n tools/fixtures/migration/fake-bot-api.sh
           timeout 1400 python3 tools/check_nonroot.py --image "$candidate_id" --deadline 1200
@@ -318,6 +322,8 @@ jobs:
     needs: [image, apk-refresh]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
+    outputs:
+      release: ${{ steps.publish.outputs.release }}
     permissions:
       contents: read
       packages: write
@@ -333,4 +339,63 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - run: python3 tools/multiarch_publish.py --bundles "$RUNNER_TEMP/native-bundles" --image "ghcr.io/${GITHUB_REPOSITORY,,}"
+      - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2.0.4
+        with:
+          version: 1.4.0
+      - id: publish
+        run: python3 tools/multiarch_publish.py --bundles "$RUNNER_TEMP/native-bundles" --image "ghcr.io/${GITHUB_REPOSITORY,,}"
+
+  public-install:
+    needs: promote
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      RELEASE: ${{ needs.promote.outputs.release }}
+      PLATFORM: linux/${{ matrix.arch }}
+      API_ID: '12345'
+      API_HASH: '0123456789abcdef0123456789abcdef'
+      COMPOSE_PROJECT_NAME: public-install
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Pull the public release and both companions on the native runner
+        run: |
+          mkdir -p "$RUNNER_TEMP/anonymous-docker"
+          export DOCKER_CONFIG="$RUNNER_TEMP/anonymous-docker"
+          repo=${RELEASE%@*}
+          test "$(docker buildx imagetools inspect "$repo:latest" --format '{{.Manifest.Digest}}')" = "${RELEASE#*@}"
+          index=$(docker buildx imagetools inspect --raw "$RELEASE")
+          jq -e '([.manifests[].platform | .os + "/" + .architecture] | sort) == ["linux/amd64","linux/arm64"]' <<<"$index"
+          for role in observer downloads; do
+            ref=$(jq -er --arg role "$role" '.annotations["io.tg-selfhost.release."+$role]' <<<"$index")
+            docker pull --platform "$PLATFORM" "$ref"
+          done
+          docker pull --platform "$PLATFORM" "$RELEASE"
+          docker compose pull
+          test "$(docker image inspect "$repo:latest" --format '{{.Id}}')" = "$(docker image inspect "$RELEASE" --format '{{.Id}}')"
+      - name: Start the documented default Compose stack
+        run: |
+          export DOCKER_CONFIG="$RUNNER_TEMP/anonymous-docker"
+          docker compose up -d --wait --wait-timeout 120
+          cid=$(docker compose ps -q botapi)
+          test "$(docker inspect --format '{{.Image}}' "$cid")" = "$(docker image inspect "$RELEASE" --format '{{.Id}}')"
+          for attempt in {1..15}; do
+            code=$(curl -s --max-time 3 -o "$RUNNER_TEMP/public-body" -w '%{http_code}' http://127.0.0.1:18080/) || true
+            if [[ "$code" == 404 ]] && jq -e '.ok == false and .error_code == 404' "$RUNNER_TEMP/public-body"; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - name: Stop the disposable public installation
+        if: always()
+        run: docker compose down --volumes

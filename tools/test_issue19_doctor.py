@@ -10,5 +10,10 @@ class MetadataTests(unittest.TestCase):
         checks=qualification_metadata_checks(image,'target.botapi',apk=True)
         self.assertEqual(checks[0]['status'],'unknown')
         self.assertEqual(checks[1]['status'],'pass')
+        labels=image['Config']['Labels']
+        labels['io.tg-selfhost.wrapper-revision']='invalid'
+        self.assertEqual(qualification_metadata_checks(image,'target.botapi')[1]['status'],'unknown')
+        labels['io.tg-selfhost.wrapper-revision']='b'*40
+        self.assertEqual(qualification_metadata_checks(image,'target.botapi')[1]['status'],'pass')
         image['Architecture']='mips64'
         self.assertTrue(any(row['required'] and row['status']=='fail' for row in qualification_metadata_checks(image,'target.botapi')))

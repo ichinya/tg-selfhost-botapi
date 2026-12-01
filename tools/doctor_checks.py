@@ -579,7 +579,8 @@ def qualification_metadata_checks(image, prefix, *, apk=False):
                     required=False,severity='warning')]
     if architecture is not None and (image.get('Os')!='linux' or architecture not in ('amd64','arm64')):
         findings.append(check(prefix+'.platform','fail','unsupported_platform','Only qualified Linux amd64/arm64 candidates are supported.'))
-    revision=labels.get('org.opencontainers.image.revision')
+    # Legacy Bot API and companion images use the OCI revision for the wrapper.
+    revision=labels.get('io.tg-selfhost.wrapper-revision', labels.get('org.opencontainers.image.revision'))
     valid=isinstance(revision,str) and bool(re.fullmatch('[0-9a-f]{40}',revision))
     findings.append(check(prefix+'.wrapper_revision','pass' if valid else 'unknown','revision_present' if valid else 'revision_unverified',
                           'Wrapper revision metadata inspected; the actual image ID remains authoritative.',required=False,severity='warning'))

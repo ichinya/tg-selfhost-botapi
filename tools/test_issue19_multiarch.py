@@ -22,7 +22,8 @@ class PairTests(unittest.TestCase):
             with self.subTest(change=change),self.assertRaises(ValueError): validate_pair(bad,'a'*40,'1')
 
     def test_archived_images_bind_exact_config_role_and_platform(self):
-        inputs = dict(wrapper_revision='a' * 40, build_key='b' * 32, downloads_key='c' * 32)
+        inputs = dict(wrapper_revision='a' * 40, build_key='b' * 32, downloads_key='c' * 32,
+                      bot_api_revision='e' * 40, bot_api_version='10.3')
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'images.tar'
             expected = {}
@@ -35,6 +36,10 @@ class PairTests(unittest.TestCase):
                 for role in ('botapi', 'observer', 'downloads'):
                     labels = {'org.opencontainers.image.revision': inputs['wrapper_revision'],
                               'io.tg-selfhost.build-key': inputs['downloads_key' if role == 'downloads' else 'build_key']}
+                    if role == 'botapi':
+                        labels.update({'org.opencontainers.image.revision': inputs['bot_api_revision'],
+                                       'org.opencontainers.image.version': inputs['bot_api_version'],
+                                       'io.tg-selfhost.wrapper-revision': inputs['wrapper_revision']})
                     raw = json.dumps(dict(os='linux', architecture='arm64', config={'Labels': labels})).encode()
                     add(role + '.json', raw)
                     entries.append(dict(Config=role + '.json', RepoTags=[role + '-candidate:arm64']))
@@ -86,6 +91,9 @@ class PairTests(unittest.TestCase):
 
     def test_latest_switch_requires_verified_companions(self):
         image, receipts, index = self.release_fixture()
+        index['mediaType'] = 'application/vnd.docker.distribution.manifest.list.v2+json'
+        for child in index['manifests']:
+            child['mediaType'] = 'application/vnd.docker.distribution.manifest.v2+json'
         observer_alias = image + ':observer-latest'
         downloads_alias = image + '-downloads:latest'
         latest = image + ':latest'
@@ -102,7 +110,14 @@ class PairTests(unittest.TestCase):
             alias_updates = []
 
             def buildx(command, **kwargs):
-                if command[3] == 'inspect':
+                if command[0] == 'oras':
+                    published = json.loads(kwargs['input'])
+                    self.assertEqual(published['mediaType'], 'application/vnd.oci.image.index.v1+json')
+                    self.assertEqual(published['manifests'], index['manifests'])
+                    indexes[botapi_ref] = published
+                    tags[command[-2]] = botapi_ref
+                    stdout = ''
+                elif command[3] == 'inspect':
                     if command[4] == '--raw':
                         stdout = json.dumps(indexes[command[-1]])
                     else:

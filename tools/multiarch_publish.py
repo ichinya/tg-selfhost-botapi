@@ -37,8 +37,13 @@ def archive_images(path, arch, inputs):
                     raise ValueError('unexpected image in native archive')
                 labels = config['config']['Labels']
                 key = inputs['downloads_key'] if role == 'downloads' else inputs['build_key']
-                if (labels.get('io.tg-selfhost.build-key') != key
-                        or labels.get('org.opencontainers.image.revision') != inputs['wrapper_revision']):
+                expected = {'io.tg-selfhost.build-key': key,
+                            'org.opencontainers.image.revision': inputs['wrapper_revision']}
+                if role == 'botapi':
+                    expected.update({'org.opencontainers.image.revision': inputs['bot_api_revision'],
+                                     'org.opencontainers.image.version': inputs['bot_api_version'],
+                                     'io.tg-selfhost.wrapper-revision': inputs['wrapper_revision']})
+                if any(labels.get(k) != v for k, v in expected.items()):
                     raise ValueError('archived image build identity mismatch')
                 configs[role] = 'sha256:' + hashlib.sha256(raw).hexdigest()
     if set(configs) != set(roles.values()):
@@ -87,7 +92,10 @@ def main():
     else:
         receipts = [json.loads(path.read_text()) for path in args.receipts.glob('**/qualification.json')]
     validate_pair(receipts, sha, run)
-    promote(receipts, args.image)
+    release = promote(receipts, args.image)
+    if 'GITHUB_OUTPUT' in os.environ:
+        with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
+            print('release=' + release, file=output)
 
 
 def inspect_digest(ref):
@@ -99,10 +107,17 @@ def inspect_digest(ref):
     return digest
 
 
-def publish_index(repository, stage, command, expected, annotations):
-    annotation_args = [arg for key, value in annotations.items()
-                       for arg in ('--annotation', f'index:{key}={value}')]
-    subprocess.run([*command, *annotation_args], check=True, timeout=120)
+def publish_index(repository, stage, command, expected, preview, annotations):
+    if annotations:
+        # buildx refuses index annotations when both children use Docker schema 2.
+        # The Bot API children are already present in this repository. Preserve
+        # their descriptor bytes and add companion references to an OCI index.
+        index = {**preview, 'mediaType': 'application/vnd.oci.image.index.v1+json',
+                 'annotations': annotations}
+        subprocess.run(['oras', 'manifest', 'push', '--media-type', index['mediaType'], stage, '-'],
+                       input=json.dumps(index).encode(), check=True, timeout=120)
+    else:
+        subprocess.run(command, check=True, timeout=120)
     pinned = repository + '@' + inspect_digest(stage)
     result = subprocess.run([*IMAGETOOLS, 'inspect', '--raw', pinned],
                             check=True, capture_output=True, timeout=120)
@@ -124,8 +139,11 @@ def promote(receipts, image):
         expected = {arch: ref.rsplit('@', 1)[1] for arch, ref in refs.items()}
         command = [*IMAGETOOLS, 'create', '--tag', stage, *refs.values()]
         preview = subprocess.run([*command, '--dry-run'], check=True, capture_output=True, timeout=120)
-        verify_index(json.loads(preview.stdout), expected)
-        plans[role] = (repository, stage, command, expected)
+        index = json.loads(preview.stdout)
+        verify_index(index, expected)
+        if role == 'botapi' and any(ref.split('@')[0] != repository for ref in refs.values()):
+            raise ValueError('Bot API children must belong to the release repository')
+        plans[role] = (repository, stage, command, expected, index)
 
     companions = {role: publish_index(*plans[role], {}) for role in ('observer', 'downloads')}
     annotations = {ANNOTATION_PREFIX + role: ref for role, ref in companions.items()}
@@ -139,5 +157,6 @@ def promote(receipts, image):
         subprocess.run([*IMAGETOOLS, 'create', '--tag', alias, pinned], check=True, timeout=120)
         if inspect_digest(alias) != pinned.rsplit('@', 1)[1]:
             raise ValueError('published tag does not match its qualified index digest')
+    return botapi
 
 if __name__=='__main__': main()
