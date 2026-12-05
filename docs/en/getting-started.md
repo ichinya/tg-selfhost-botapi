@@ -34,4 +34,4 @@ Look for `healthy` next to `botapi` and `Up` next to `gateway`. The API root ret
 
 Use `http://127.0.0.1:18080` as the Bot API address for an application on this host. If your bot already uses Telegram's cloud API, follow the [migration guide](migration.md) first.
 
-To stop the stack, run `docker compose stop`. Keep `.env` and the `./data/` directory created on first start. For a running installation, see the [update guide](maintenance.md#two-file-installation). For clients in another container or on a different host, see the [connection examples](https://github.com/ichinya/tg-selfhost-botapi/blob/main/examples/files/README.md#deployment-profiles).
+To stop the stack, run `docker compose stop`. Keep `.env` and the `./data/` directory created on first start. For a running installation, see the [update guide](maintenance.md#update-an-installation). For clients in another container or on a different host, see the [connection examples](https://github.com/ichinya/tg-selfhost-botapi/blob/main/examples/files/README.md#deployment-profiles).
