@@ -5,13 +5,33 @@ translation: /docs/ru/maintenance.html
 
 # Maintenance
 
-Use the same directory and Compose project name as the running server. Follow the steps for a [two-file installation](#two-file-installation) or a [Git checkout](#git-checkout).
+Run the commands from the existing installation directory with the same Compose project name and the same files in their original order.
 
 ## Update an installation
 
+By default, the Bot API uses the image tag `ghcr.io/ichinya/tg-selfhost-botapi:latest`. To apply a newly published image, run
+
+```sh
+docker compose pull && docker compose up -d
+```
+
+`pull` downloads the images specified in your Compose file. Then `up -d` recreates containers whose image changed. This uses your existing `docker-compose.yml`, `.env` and `./data/` directory.
+
+To update only the Bot API and keep the Nginx gateway running, use
+
+```sh
+docker compose pull botapi && docker compose up -d --no-deps botapi
+```
+
+If `BOTAPI_IMAGE` in `.env` includes `@sha256:…`, Compose uses that exact image. To switch releases, set the new digest first, then run the update command. [Verified images](https://github.com/ichinya/tg-selfhost-botapi/blob/main/image-release.lock.json)
+
+After updating, run `docker compose ps` and `curl -i http://127.0.0.1:18080/`. An **HTTP 404** response with the JSON field `"error_code":404` confirms the gateway can reach the Bot API.
+
+If you are also updating the Compose configuration, follow the instructions for your installation below.
+
 ### Two-file installation
 
-Work in the directory containing the running server's `docker-compose.yml`, `.env` and `data/`. Keep the same Compose project name. Save the current YAML, private settings and running image digests for rollback. If you pinned `BOTAPI_IMAGE` in `.env`, select the intended digest for the update.
+Before replacing the YAML, save the current file, private settings and running image digests for rollback.
 
 Download the new standalone YAML alongside the active one.
 

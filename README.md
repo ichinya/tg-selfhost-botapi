@@ -22,8 +22,16 @@ docker compose ps
 
 When `botapi` is healthy and `gateway` is up, the API is available at `http://127.0.0.1:18080` on this host. Compose keeps bot state in `./data/`. [Installation guide](docs/en/getting-started.md) · [Установка](docs/ru/getting-started.md)
 
+## Update a running server
+
+The default installation follows the Bot API image tag `latest`. To apply an update, run this in the existing installation directory with the same Compose files.
+
+```sh
+docker compose pull && docker compose up -d
+```
+
+Compose reuses your `.env` and `./data/`. For a Bot API-only update or a deployment pinned to a digest, see the [update guide](docs/en/maintenance.md#update-an-installation) · [Обновление на русском](docs/ru/maintenance.md#обновление-установки).
+
 ## Move an existing bot
 
 Choose the source, destination and update method in the form. It generates `helper.json` and a command to download and start the standalone migrator. Enter the bot token in the local interface. [Open the migration form](https://ichinya.github.io/tg-selfhost-botapi/tg_selfhost_botapi_migrator.html) · [Migration guide](docs/en/migration.md) · [Инструкция по переносу](docs/ru/migration.md)
-
-For a running server, follow the [update and backup guide](docs/en/maintenance.md#update-an-installation) or [инструкцию по обновлению](docs/ru/maintenance.md#обновление-установки).

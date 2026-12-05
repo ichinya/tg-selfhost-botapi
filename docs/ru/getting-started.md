@@ -34,4 +34,4 @@ curl -i http://127.0.0.1:18080/
 
 Приложению на этом же хосте укажите адрес Bot API `http://127.0.0.1:18080`. Если бот уже работает через облако Telegram, сначала пройдите [миграцию](migration.md).
 
-Для остановки используйте `docker compose stop`. Сохраните `.env` и созданный при первом запуске каталог `./data/`. Для действующей установки есть [инструкция по обновлению](maintenance.md#установка-из-двух-файлов), а для приложений в другом контейнере или на другом хосте — [примеры подключения](https://github.com/ichinya/tg-selfhost-botapi/blob/main/examples/files/README.md#deployment-profiles).
+Для остановки используйте `docker compose stop`. Сохраните `.env` и созданный при первом запуске каталог `./data/`. Для действующей установки есть [инструкция по обновлению](maintenance.md#обновление-установки), а для приложений в другом контейнере или на другом хосте — [примеры подключения](https://github.com/ichinya/tg-selfhost-botapi/blob/main/examples/files/README.md#deployment-profiles).
