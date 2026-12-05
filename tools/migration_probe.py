@@ -100,6 +100,11 @@ class Readiness:
         return fingerprint(self.key,canonical(stable))
 
 
+def uses_cloud_target(runtime):
+    return (not runtime.fixture and runtime.direction in ('local_to_cloud', 'webhook_only')
+            and normalize_endpoint(runtime.target) == 'https://api.telegram.org')
+
+
 class CloudReadiness:
     """Public cloud has no operator-managed image/mount/credential evidence."""
     local_mode = False

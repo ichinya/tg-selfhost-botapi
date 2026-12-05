@@ -5,7 +5,7 @@ translation: /docs/ru/migration.html
 
 # Migration
 
-Use the complete reviewed checkout on Linux/WSL with Python 3.11+. The public [migration entry](../../tg_selfhost_botapi_migrator.html) opens instructions for the same-origin loopback helper. It accepts no credentials. The Bash entry is `migrate_off_to_self.sh`; Python owns all sequencing, private state and recovery. A shell downloaded alone fails before network use.
+Open the [migration form](../../tg_selfhost_botapi_migrator.html), select the source and target Bot API, and copy the setup commands. The portable helper runs with Python 3.11+ on Linux or WSL without a repository checkout.
 
 ## Private inputs and authority
 
@@ -54,32 +54,28 @@ The token-free probe checks the TLS response from the official API root. It acce
 
 ## Helper
 
-The Bash adapter needs Bash 4+, curl, jq and GNU coreutils on Linux or WSL, including `mktemp`, `date`, `stat` and `chmod`. The local web interface needs Python 3.11+.
-
-Create the configuration outside the checkout with mode `0600`. Use a new bootstrap file in an operator-owned directory with mode `0700`. Read the pairing code privately within five minutes. Sessions last one hour. To connect from another computer, forward the loopback port with `ssh -N -L 8765:127.0.0.1:8765 operator@HOST` and start the helper with `--port 8765`.
-
-Private helper JSON contains state_dir, allowed_endpoints, evidence_file, trust_file and fixture=false; optional forbidden_state_roots excludes local mount/webroot paths. The evidence_file uses the existing deployment schema and must be refreshed by a trusted operator. Provision provider keys independently of the journal binding key.
-
-Example `helper.json`
-
-```json
-{
-  "state_dir": "/home/operator/.local/state/tg-selfhost-botapi/migrations",
-  "allowed_endpoints": [
-    "https://api.telegram.org",
-    "http://bot-api.internal:8081"
-  ],
-  "evidence_file": "/home/operator/private/deployment.json",
-  "trust_file": "/home/operator/private/providers.json",
-  "fixture": false
-}
-```
+For the default target at `http://127.0.0.1:18080`, run the following in a new operator directory. The web form generates a config for custom endpoints and directions.
 
 ```sh
-python3 tools/migration_helper.py --config /private/helper.json --bootstrap-file /private/bootstrap.txt
+umask 077
+mkdir -p "$HOME/botapi-migration" && cd "$HOME/botapi-migration" &&
+  curl -fsSLO https://ichinya.github.io/tg-selfhost-botapi/assets/downloads/botapi-migrator.pyz &&
+  curl -fsSLo helper.json https://ichinya.github.io/tg-selfhost-botapi/assets/downloads/helper.example.json &&
+  chmod 600 helper.json &&
+  python3 botapi-migrator.pyz --config helper.json
 ```
 
-Open the printed http://127.0.0.1 loopback origin and enter the one-time bootstrap code from the private file. Host/Origin/session/CSRF checks remain mandatory; Pages never requests loopback access and wildcard CORS is not enabled. Keep only operation/digest in browser session storage. After a lost response or reload, read status of the existing operation. Outcomes for service readiness, migration, configuration and delivery are displayed independently.
+On subsequent starts, run only the last command. The terminal prints the loopback address and a command to read the one-time pairing code. Open the address, enter the code within five minutes, then enter the token locally. For a VPS, run `ssh -N -L 8765:127.0.0.1:8765 user@your-server` on your computer and open `http://127.0.0.1:8765`.
+
+The sample keeps `state` and `deployment.json` beside the config. Retain the directory between runs. For a local target, refresh deployment evidence from another terminal on the Docker host before planning. Verify the container image ID against your approved release. The example uses `helper.json`; the helper prints the actual config path on startup.
+
+```sh
+cd "$HOME/botapi-migration"
+python3 botapi-migrator.pyz evidence --config helper.json --container tg_botapi \
+  --image-id "$(docker inspect -f '{% raw %}{{.Image}}{% endraw %}' tg_botapi)"
+```
+
+Deployment evidence expires after five minutes. The sample config with `trust_file: null` starts the UI and supports planning. To apply a migration, configure an independent receipt provider, set `trust_file` to its JSON path and restart the helper. Run `python3 botapi-migrator.pyz provider --help` for the Compose provider. The CLI examples in this guide are available in the bundle as `python3 botapi-migrator.pyz cli`. The checkout Bash adapter uses Bash 4+, curl, jq and GNU coreutils including mktemp, date, stat and chmod.
 
 ## Failures and bounded transport
 
@@ -104,7 +100,8 @@ For optional monitoring, create `.observability/migration` in the checkout as an
 Old wp_migration_main journals are historical, unverified input. Stop application writers, inspect the last confirmed effect independently and reconcile manually before planning; do not rerun logOut to discover what happened.
 
 ### Published migrator URL
-The existing tg_selfhost_botapi_migrator.html URL is a static bilingual entry. It does not accept tokens or call Bot API/localhost. Run the helper from the same checkout; open its loopback URL as a separate page. The helper serves the complete four-direction, three-action UI on one origin with private bootstrap, session and CSRF checks. After a lost response, read status of the same operation before resuming. Form edits invalidate digest confirmation. Public URL compatibility does not preserve legacy standalone execution.
+
+The page at `tg_selfhost_botapi_migrator.html` generates setup commands and `helper.json` in the browser. Enter the token, webhook details and receipts in the local helper. After planning, use Export to get commands for that operation.
 
 ### Bounded Compose checkpoints
 `python3 tools/migration_compose_provider.py --config /private/provider.json --state-dir /private/migration-state --operation example --kind quiescence` reads only explicitly allowlisted full container IDs. Private config selects provider/key_hex, fixture, project, containers (service/image IDs), application, endpoint, endpoint_variable and target_fingerprint. Provision the same independent key in TrustedReceipts for permitted kinds. Collect each receipt at its actual phase; do not pre-sign a whole migration. Endpoint change requires a stopped application with matching effective environment; controlled start checks generation time against target verification and endpoint change.

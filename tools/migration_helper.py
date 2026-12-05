@@ -9,14 +9,17 @@ import threading
 import time
 import os
 import stat
+import shlex
+import tempfile
+from zipimport import zipimporter
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
 from migration_cli import view
-from migration_contract import canonical, decode_json, normalize_endpoint
+from migration_contract import Direction, canonical, decode_json, normalize_endpoint
 from migration_engine import Engine, Runtime, Stop
 from migration_export import export_operation
 from migration_http import Client
-from migration_probe import Readiness, CloudReadiness, private_json
+from migration_probe import uses_cloud_target, Readiness, CloudReadiness, private_json
 from migration_reconcile import TrustedReceipts, apply_external, apply_delivery
 from migration_store import Journal, StateStore, StateError, _name
 
@@ -57,10 +60,21 @@ def write_bootstrap(path, code, forbidden_roots):
         os.close(directory)
 
 
+def load_config(path):
+    config = private_json(path)
+    # A relative state_dir opts into portable paths, anchored to helper.json.
+    # Absolute state configurations keep the checkout's existing path semantics.
+    if config.get('state_dir') and not Path(config['state_dir']).is_absolute():
+        for field in ('state_dir', 'evidence_file', 'trust_file'):
+            if config.get(field):
+                config[field] = str(Path(path).absolute().parent / config[field])
+    return config
+
+
 class Application:
     def __init__(self, config):
         fields={'state_dir','allowed_endpoints','evidence_file','trust_file','fixture'}
-        if not isinstance(config,dict) or not fields <= set(config) or set(config)-fields-{'runtime','forbidden_state_roots'}:
+        if not isinstance(config,dict) or not fields <= set(config) or set(config)-fields-{'runtime','forbidden_state_roots','form_defaults'}:
             raise ValueError('invalid helper configuration')
         if type(config['fixture']) is not bool or not isinstance(config['allowed_endpoints'],list):
             raise ValueError('invalid helper endpoint policy')
@@ -68,6 +82,15 @@ class Application:
             raise ValueError('evidence_file must be a non-empty path')
         self.config=config
         self.allowed={normalize_endpoint(v) for v in config['allowed_endpoints']}
+        self.form_defaults = {}
+        if 'form_defaults' in config:
+            defaults = config['form_defaults']
+            if set(defaults) != {'direction', 'action', 'source', 'target'}:
+                raise ValueError('invalid form defaults')
+            endpoints = {key: normalize_endpoint(defaults[key]) for key in ('source', 'target')}
+            if not set(endpoints.values()) <= self.allowed or defaults['action'] not in ('preserve', 'set', 'polling'):
+                raise ValueError('invalid form defaults')
+            self.form_defaults = dict(endpoints, direction=Direction(defaults['direction']).value, action=defaults['action'])
         self.verifier=TrustedReceipts(private_json(config['trust_file'])) if config['trust_file'] else None
         self.inputs={}
         self.jobs={}
@@ -76,8 +99,8 @@ class Application:
         self.pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix='migration')
 
     @contextmanager
-    def context(self, *, create=False):
-        evidence=private_json(self.config['evidence_file']) if create and self.config['evidence_file'] else None
+    def context(self, *, create=False, cloud_target=False):
+        evidence=private_json(self.config['evidence_file']) if create and not cloud_target else None
         roots=list(self.config.get('forbidden_state_roots',[]))
         if evidence:
             roots.extend(evidence['local_forbidden_roots'])
@@ -101,7 +124,7 @@ class Application:
 
     def engine(self,journal,runtime):
         client=Client(fixture=runtime.fixture)
-        readiness=CloudReadiness(client,journal.key) if runtime.direction=='local_to_cloud' and not runtime.fixture else Readiness(client,lambda:private_json(self.config['evidence_file']),journal.key,state_root=journal.store.root)
+        readiness=CloudReadiness(client,journal.key) if uses_cloud_target(runtime) else Readiness(client,lambda:private_json(self.config['evidence_file']),journal.key,state_root=journal.store.root)
         return Engine(journal,client,readiness,runtime,verifier=self.verifier)
 
     def status(self, operation, *, export=False):
@@ -116,7 +139,8 @@ class Application:
     def plan(self, body):
         operation=_name(body['operation_id'])
         runtime=self.runtime(operation,body.get('runtime'))
-        with self.context(create=True) as (journal,_):
+        cloud_target = uses_cloud_target(runtime)
+        with self.context(create=True, cloud_target=cloud_target) as (journal,_):
             with journal.lock(runtime.bot_id):
                 path=journal.store.root/(operation+'.json')
                 if path.exists():
@@ -299,7 +323,9 @@ class Handler(BaseHTTPRequestHandler):
         parsed=urlsplit(self.path)
         if parsed.path in ASSETS and not parsed.query:
             name,content=ASSETS[parsed.path]
-            self.reply(200,(ROOT/name).read_bytes(),content)
+            path = ROOT / name
+            data = __loader__.get_data(str(path)) if isinstance(__loader__, zipimporter) else path.read_bytes()
+            self.reply(200,data,content)
             return
         if parsed.path=='/api/hello' and not parsed.query:
             self.reply(200,{'protocol':'migration-helper-v1','authenticated':self.session() is not None})
@@ -309,7 +335,7 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(401,{'reason':'session_required'})
             return
         if parsed.path=='/api/session' and not parsed.query:
-            self.reply(200,{'csrf':session})
+            self.reply(200,{'csrf':session, 'defaults':self.server.app.form_defaults})
             return
         try:
             if parsed.path not in ('/api/status','/api/export'):
@@ -346,7 +372,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.server.bootstrap=None
                     token,csrf=secrets.token_urlsafe(32),secrets.token_urlsafe(32)
                     self.server.sessions[token]=(csrf,time.monotonic()+SESSION_TTL)
-                self.reply(200,{'csrf':csrf},cookie='migration_session='+token+'; HttpOnly; SameSite=Strict; Path=/; Max-Age='+str(SESSION_TTL))
+                self.reply(200,{'csrf':csrf, 'defaults':self.server.app.form_defaults},cookie='migration_session='+token+'; HttpOnly; SameSite=Strict; Path=/; Max-Age='+str(SESSION_TTL))
                 return
             csrf=self.session()
             if not csrf or not secrets.compare_digest(self.headers.get('X-CSRF-Token',''),csrf):
@@ -373,16 +399,22 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     parser=argparse.ArgumentParser(description='Start private loopback migration UI (Linux/WSL).')
     parser.add_argument('--config',required=True)
-    parser.add_argument('--bootstrap-file',required=True)
+    parser.add_argument('--bootstrap-file', help='New private file for the one-time code (default: temporary file)')
     parser.add_argument('--port',type=int,default=8765)
     args=parser.parse_args()
-    app=server=None
+    app=server=bootstrap_dir=None
     try:
-        app=Application(private_json(args.config))
+        config = load_config(args.config)
+        app=Application(config)
         server=Server(app,args.port)
+        if args.bootstrap_file is None:
+            bootstrap_dir = tempfile.TemporaryDirectory(prefix='botapi-pair-')
+            args.bootstrap_file = str(Path(bootstrap_dir.name) / 'code')
         write_bootstrap(args.bootstrap_file, server.bootstrap,
                         [app.config['state_dir'], *app.config.get('forbidden_state_roots', [])])
-        print('Open '+server.origin+'; read the one-time code from the selected bootstrap file.',flush=True)
+        print('Config: ' + str(Path(args.config).absolute()), flush=True)
+        print('Open ' + server.origin, flush=True)
+        print('Read the one-time code in a second terminal: cat ' + shlex.quote(str(Path(args.bootstrap_file).absolute())), flush=True)
         server.serve_forever(poll_interval=.25)
     except KeyboardInterrupt:
         pass
@@ -394,6 +426,8 @@ def main():
             server.server_close()
         if app:
             app.close()
+        if bootstrap_dir:
+            bootstrap_dir.cleanup()
     return 0
 
 

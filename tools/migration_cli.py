@@ -9,7 +9,7 @@ import warnings
 from migration_contract import canonical, normalize_endpoint
 from migration_engine import Engine,Runtime,Stop
 from migration_http import Client
-from migration_probe import Readiness,CloudReadiness,DockerEvidence,private_json
+from migration_probe import uses_cloud_target, Readiness,CloudReadiness,DockerEvidence,private_json
 from migration_reconcile import apply_external,apply_delivery,TrustedReceipts
 from migration_export import export_operation
 from migration_store import StateStore,Journal,StateError
@@ -311,7 +311,7 @@ def main(argv=None):
         r.plan(args.operation,j.key)
         client=Client(fixture=r.fixture)
         evidence=args.evidence_file or env.get('MIGRATION_EVIDENCE_FILE')
-        if r.direction=='local_to_cloud' and not r.fixture and normalize_endpoint(r.target)=='https://api.telegram.org':
+        if uses_cloud_target(r):
             if args.docker_container:
                 raise ValueError('official cloud target cannot be a managed container')
             readiness=CloudReadiness(client,j.key)

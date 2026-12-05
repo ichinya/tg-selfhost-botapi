@@ -1,9 +1,55 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Bot API migration</title></head>
-<body><h1>Bot API migration / Миграция Bot API</h1>
-<p>Use the local helper from the same reviewed checkout. This page accepts no credentials.</p>
-<p>Запустите локальный helper из того же проверенного checkout. Эта страница не принимает секреты.</p>
-<pre>python3 tools/migration_helper.py --config /private/helper.json --bootstrap-file /private/bootstrap.txt</pre>
-<p>Open the loopback URL printed by the helper, then enter the one-time code from the private bootstrap file. / Откройте loopback URL из вывода helper и введите одноразовый код из приватного bootstrap-файла.</p>
-<a href="docs/en/migration.html">English guide</a> · <a href="docs/ru/migration.html">Инструкция</a>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+  <title>Мигратор · Telegram Bot API</title>
+  <link rel="stylesheet" href="assets/css/migrator.css">
+  <script type="module" src="assets/js/migration-setup.mjs"></script>
+</head>
+<body>
+<main>
+  <nav><a href="./">TG Selfhost Bot API</a><a href="docs/en/migration.html">English guide</a></nav>
+  <h1>Мигратор Bot API</h1>
+  <p>Выберите направление и адреса серверов. Форма подготовит конфиг и команды для Linux или WSL с Python 3.11+. Токен вводится в локальном интерфейсе после запуска.</p>
+  <form id="setup" autocomplete="off">
+    <div class="fields">
+      <label>Направление<select id="direction">
+        <option value="cloud_to_local">Telegram → свой сервер</option>
+        <option value="local_to_local">Свой сервер → другой сервер</option>
+        <option value="local_to_cloud">Свой сервер → Telegram</option>
+        <option value="webhook_only">Только настройка webhook</option>
+      </select></label>
+      <label>Получение обновлений<select id="action">
+        <option value="preserve">Сохранить текущий способ</option>
+        <option value="polling">Polling (getUpdates)</option>
+        <option value="set">Установить webhook</option>
+      </select></label>
+      <label>Исходный Bot API<input id="source" type="url" required spellcheck="false" value="https://api.telegram.org"></label>
+      <label>Целевой Bot API<input id="target" type="url" required spellcheck="false" value="http://127.0.0.1:18080"></label>
+    </div>
+    <p class="hint">Указывайте адреса, доступные с машины запуска. Для команд на самом VPS подходит <code>http://127.0.0.1:18080</code>.</p>
+  </form>
+  <p id="notice" role="status" aria-live="polite"></p>
+  <section><h2>Запуск</h2>
+    <p>Вставьте команды в терминал. Они скачают мигратор, создадут приватный конфиг и выведут адрес интерфейса и команду для чтения одноразового кода.</p>
+    <button id="copy" type="button" disabled>Скопировать команды</button>
+    <pre id="commands" tabindex="0"></pre>
+    <details><summary>Посмотреть helper.json</summary><pre id="config" tabindex="0"></pre></details>
+    <button type="button" id="download" disabled>Скачать helper.json</button>
+    <details><summary>Получить команды миграции для терминала</summary>
+      <p>После установки пакета можно построить план прямо в терминале. CLI запросит токен со скрытым вводом. Для режима webhook подготовьте приватный <code>profile.json</code> по инструкции.</p>
+      <label id="queue-label" hidden><span><input id="queue-ack" type="checkbox"> Я учитываю ограничения очереди при возврате в Telegram.</span></label>
+      <pre id="plan" tabindex="0"></pre>
+      <button type="button" id="copy-plan" disabled>Скопировать команды плана</button>
+    </details>
+    <details><summary>Подготовка рабочего переноса</summary>
+      <p>Для локального целевого сервера перед созданием плана обновите <code>deployment.json</code> на Docker-хосте. Для применения плана укажите в <code>trust_file</code> файл доверенных поставщиков подтверждений. <a href="docs/ru/migration.html">Команды и порядок переноса</a>.</p>
+    </details>
+  </section>
+  <footer><a href="assets/downloads/botapi-migrator.pyz" download>Скачать мигратор</a> · <a href="assets/downloads/helper.example.json" download="helper.json">Пример конфига</a> · <a href="docs/ru/migration.html">Инструкция и SSH-туннель</a></footer>
+  <noscript>Для генерации команд включите JavaScript или скачайте мигратор и пример конфига по ссылкам выше.</noscript>
+</main>
 </body></html>

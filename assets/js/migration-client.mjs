@@ -6,6 +6,11 @@ const WRITES = new Set(['plan', 'apply', 'resume', 'refresh', 'reconcile']);
 
 export function createClient({fetcher = globalThis.fetch, storage, render = () => {}} = {}) {
   let csrf = '', active = null, generation = 0, ready = false;
+  let defaults;
+  function session(response) {
+    csrf = response.csrf;
+    defaults = response.defaults;
+  }
   function show(value, ticket) { if (ticket === generation) render(value); }
   async function request(path, body) {
     const response = await fetcher(path, {method: body ? 'POST' : 'GET', credentials: 'same-origin',
@@ -22,19 +27,21 @@ export function createClient({fetcher = globalThis.fetch, storage, render = () =
   }
   return {
     invalidate() { generation++; },
+    get authenticated() { return Boolean(csrf); },
+    get defaults() { return defaults; },
     get active() { return active ? {...active} : null; },
     async handshake(location) {
       if (location.protocol !== 'http:' || location.hostname !== '127.0.0.1') return false;
       try {
         const hello = await request('/api/hello');
         ready = hello.protocol === 'migration-helper-v1';
-        if (ready && hello.authenticated) csrf = (await request('/api/session')).csrf;
+        if (ready && hello.authenticated) session(await request('/api/session'));
         return ready;
       } catch { return false; }
     },
     async login(code) {
       if (!ready) throw Error('helper_required');
-      csrf = (await request('/api/session', {code})).csrf;
+      session(await request('/api/session', {code}));
     },
     async restore() {
       let locator;
@@ -147,10 +154,20 @@ export async function boot(document, location, dependencies = {}) {
     client.invalidate();
     if (client.active) message('Plan again to replace an unstarted plan. / Создайте новый план взамен неначатого.');
   });
+  function openWorkspace() {
+    const defaults = client.defaults;
+    if (defaults && Object.keys(defaults).length) {
+      for (const key of ['direction', 'action', 'source', 'target']) $(key).value = defaults[key];
+      $('local-mode').value = String(defaults.target !== 'https://api.telegram.org');
+      updateProfileFields();
+    }
+    $('workspace').hidden = false;
+    $('session').hidden = true;
+  }
   $('login').addEventListener('click', guarded(async () => {
     await client.login($('session-code').value);
     $('session-code').value = '';
-    $('workspace').hidden = false;
+    openWorkspace();
     await client.restore();
     message('Session ready / Сессия готова');
   }));
@@ -182,7 +199,8 @@ export async function boot(document, location, dependencies = {}) {
   const available = await client.handshake(location);
   $('session').hidden = !available;
   $('entry').hidden = available;
-  if (available) {
+  if (available && client.authenticated) {
+    openWorkspace();
     try { if (await client.restore()) { $('workspace').hidden = false; message('Saved operation loaded / Загружена прежняя операция'); } } catch { /* session bootstrap is required */ }
   }
   return client;
