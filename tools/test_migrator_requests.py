@@ -557,9 +557,7 @@ class PublishedDiagnosticsTests(unittest.TestCase):
                 page.write_text('<html></html>')
             retained = root / 'tg_selfhost_botapi_migrator.html'
             shutil.copyfile(SCRIPT.parent.parent / retained.name, retained)
-            asset=root/'assets/js/migration-client.mjs'
-            asset.parent.mkdir(parents=True,exist_ok=True)
-            shutil.copyfile(SCRIPT.parent.parent/'assets/js/migration-client.mjs',asset)
+            shutil.copytree(SCRIPT.parent.parent / 'assets', root / 'assets', dirs_exist_ok=True)
             with contextlib.redirect_stdout(io.StringIO()):
                 check(root)
             (root / 'logs/migration').mkdir(parents=True)

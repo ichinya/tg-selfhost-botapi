@@ -13,6 +13,7 @@ from migration_helper import Server
 
 
 class StubApplication:
+    form_defaults = {}
     def __init__(self):
         self.effects=0
     def status(self, operation, export=False):

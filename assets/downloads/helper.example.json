@@ -1,0 +1,16 @@
+{
+  "state_dir": "state",
+  "allowed_endpoints": [
+    "https://api.telegram.org",
+    "http://127.0.0.1:18080"
+  ],
+  "evidence_file": "deployment.json",
+  "trust_file": null,
+  "fixture": false,
+  "form_defaults": {
+    "direction": "cloud_to_local",
+    "action": "preserve",
+    "source": "https://api.telegram.org",
+    "target": "http://127.0.0.1:18080"
+  }
+}

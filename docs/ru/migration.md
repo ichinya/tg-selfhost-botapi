@@ -5,7 +5,7 @@ translation: /docs/en/migration.html
 
 # Миграция
 
-Используйте полный reviewed checkout в Linux/WSL с Python 3.11+. Публичный [вход миграции](../../tg_selfhost_botapi_migrator.html) объясняет запуск same-origin loopback helper и не принимает секретов. Bash-вход — `migrate_off_to_self.sh`; sequencing, приватным state и recovery управляет Python. Отдельно скачанный shell отказывает до сети.
+Откройте [форму мигратора](../../tg_selfhost_botapi_migrator.html), выберите исходный и целевой Bot API и скопируйте команды. Для запуска достаточно Python 3.11+ на Linux или WSL. Весь репозиторий скачивать не требуется.
 
 ## Приватные входы и authority
 
@@ -54,32 +54,28 @@ Actions: preserve, set, polling. Пустой URL не выбирает polling.
 
 ## Helper
 
-Для Bash-адаптера нужны Linux или WSL, Bash 4+, curl, jq и GNU coreutils, включая `mktemp`, `date`, `stat` и `chmod`. Для локального веб-интерфейса нужен Python 3.11 или новее.
-
-Храните конфигурацию вне рабочей копии с правами `0600`. Для кода входа выберите новый файл в каталоге оператора с правами `0700`. Код действует пять минут, сессия — час. Для доступа с другого компьютера добавьте `--port 8765` к команде запуска и откройте туннель `ssh -N -L 8765:127.0.0.1:8765 operator@HOST`.
-
-Приватный helper JSON содержит state_dir, allowed_endpoints, evidence_file, trust_file и fixture=false; optional forbidden_state_roots исключает local mount/webroot paths. evidence_file использует существующую deployment schema и обновляется доверенным оператором. Provider keys задаются независимо от journal binding key.
-
-Пример `helper.json`
-
-```json
-{
-  "state_dir": "/home/operator/.local/state/tg-selfhost-botapi/migrations",
-  "allowed_endpoints": [
-    "https://api.telegram.org",
-    "http://bot-api.internal:8081"
-  ],
-  "evidence_file": "/home/operator/private/deployment.json",
-  "trust_file": "/home/operator/private/providers.json",
-  "fixture": false
-}
-```
+Для стандартной установки с целевым API на `http://127.0.0.1:18080` выполните команды ниже в новом каталоге оператора. Форма на сайте также создаёт конфиг для других адресов и направлений.
 
 ```sh
-python3 tools/migration_helper.py --config /private/helper.json --bootstrap-file /private/bootstrap.txt
+umask 077
+mkdir -p "$HOME/botapi-migration" && cd "$HOME/botapi-migration" &&
+  curl -fsSLO https://ichinya.github.io/tg-selfhost-botapi/assets/downloads/botapi-migrator.pyz &&
+  curl -fsSLo helper.json https://ichinya.github.io/tg-selfhost-botapi/assets/downloads/helper.example.json &&
+  chmod 600 helper.json &&
+  python3 botapi-migrator.pyz --config helper.json
 ```
 
-Откройте выведенный http://127.0.0.1 loopback origin и введите одноразовый bootstrap code из приватного файла. Host/Origin/session/CSRF проверки обязательны; Pages не обращается к loopback, wildcard CORS отсутствует. В browser session storage сохраняются только operation/digest. После потери ответа или reload прочитайте status существующей operation. Service readiness, migration, configuration и delivery показываются отдельно.
+При повторном запуске достаточно последней команды. В терминале появятся локальный адрес и команда чтения одноразового кода. Откройте адрес в браузере, введите код в течение пяти минут, затем укажите токен в локальной форме. Если helper работает на VPS, выполните на своём компьютере `ssh -N -L 8765:127.0.0.1:8765 пользователь@ваш-сервер` и откройте `http://127.0.0.1:8765`.
+
+В примере `state` и `deployment.json` находятся рядом с конфигом. Храните этот каталог между запусками. Для плана с локальным целевым сервером в другом терминале на Docker-хосте обновите данные о развёртывании. Сверьте ID образа контейнера с проверенным выпуском. В примере имя конфига — `helper.json`; точное имя helper выводит при запуске.
+
+```sh
+cd "$HOME/botapi-migration"
+python3 botapi-migrator.pyz evidence --config helper.json --container tg_botapi \
+  --image-id "$(docker inspect -f '{% raw %}{{.Image}}{% endraw %}' tg_botapi)"
+```
+
+Данные о развёртывании действуют пять минут. Пример `helper.json` с `trust_file: null` запускает интерфейс и позволяет подготовить план. Для выполнения переноса настройте доверенного поставщика подтверждений, укажите путь к его JSON в `trust_file` и перезапустите helper. Команда `python3 botapi-migrator.pyz provider --help` показывает параметры поставщика Compose. Команды CLI ниже доступны в пакете как `python3 botapi-migrator.pyz cli`. Bash-адаптер в копии репозитория использует Bash 4+, curl, jq и GNU coreutils, включая mktemp, date, stat и chmod.
 
 ## Ошибки и bounded transport
 
@@ -104,7 +100,8 @@ Full preserve дополнительно требует свежий подпи�
 Старые journals wp_migration_main — неподтверждённый исторический вход. Остановите writers приложения, независимо проверьте последний подтверждённый effect и выполните ручную сверку до нового plan; не повторяйте logOut для выяснения результата.
 
 ### Публичный URL мигратора
-Прежний tg_selfhost_botapi_migrator.html — статический двуязычный вход. Он не принимает токены и не вызывает Bot API/localhost. Запустите helper из того же checkout и отдельно откройте его loopback URL. Helper отдаёт UI четырёх направлений и трёх actions на одном origin с приватным bootstrap, session и CSRF. При потере ответа сначала прочитайте status той же operation. Изменение формы сбрасывает подтверждение digest. Совместимость URL не сохраняет legacy standalone execution.
+
+Страница `tg_selfhost_botapi_migrator.html` формирует команды установки и `helper.json` в браузере. Токен, параметры webhook и подтверждения вводятся на локальной странице helper. После планирования кнопка Export показывает команды для этой операции.
 
 ### Ограниченные Compose checkpoints
 `python3 tools/migration_compose_provider.py --config /private/provider.json --state-dir /private/migration-state --operation example --kind quiescence` читает только явно разрешённые полные container IDs. Приватная конфигурация задаёт provider/key_hex, fixture, project, containers (service/image IDs), application, endpoint, endpoint_variable и target_fingerprint. Тот же независимый ключ задаётся в TrustedReceipts для разрешённых kinds. Получайте receipt на соответствующем этапе, не подписывайте заранее весь перенос. Endpoint change требует остановленное приложение с совпадающим effective environment; controlled start сверяет время generation с target verification и endpoint change.
