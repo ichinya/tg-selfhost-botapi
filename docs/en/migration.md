@@ -3,111 +3,70 @@ title: Migration
 translation: /docs/ru/migration.html
 ---
 
-# Migration
+# Move a bot
 
-Open the [migration form](../../tg_selfhost_botapi_migrator.html), select the source and target Bot API, and copy the setup commands. The portable helper runs with Python 3.11+ on Linux or WSL without a repository checkout.
+You need Python 3.11+ on Linux or WSL, the migrator and a `helper.json` file. Choose a machine that can reach both Bot API servers. For the default installation, use the Docker host.
 
-## Private inputs and authority
+<a id="helper"></a>
+<a id="published-migrator-url"></a>
 
-Prepare an operator-owned directory outside the checkout, Bot API state/media/temp and webroot. Directory mode is 0700; token, profile, helper config, bootstrap and provider configuration files use 0600. Secrets are file contents or environment values, never positional arguments. No implicit cwd dotenv is executed. An explicit `--env-file` is parsed as data; expansion and duplicate keys are rejected. CLI > process environment > selected file.
+## Start with the form
 
-```sh
-export MIGRATION_STATE_DIR=/private/migration-state
-export BOT_TOKEN_FILE=/private/bot-token
-export OLD_BOT_URL=https://api.telegram.org
-export SELF_BOT_URL=http://127.0.0.1:18080
-export MIGRATION_ACTION=polling
-export MIGRATION_EVIDENCE_FILE=/private/deployment.json
-export MIGRATION_TRUST_FILE=/private/trust.json
-python3 tools/migration_cli.py plan --operation example
-python3 tools/migration_cli.py status --operation example
-python3 tools/migration_cli.py export --operation example
-```
+1. Open the [migration form](https://ichinya.github.io/tg-selfhost-botapi/tg_selfhost_botapi_migrator.html). Choose the direction, the two API addresses and the update method. The defaults move a bot from `https://api.telegram.org` to `http://127.0.0.1:18080`.
+2. Click **Скопировать команды** (copy commands) and run them on the chosen machine. They download the migrator, create a private config in `~/botapi-migration/` and start the interface.
+3. Leave the migrator running. In a second terminal on the same machine, run the printed `cat` command. Open `http://127.0.0.1:8765`, enter the one-time code within five minutes and click **Sign in**. Enter the bot token in this local interface.
 
-Planning reserves the operation and checks token-free infrastructure readiness. Without a signed quiescence receipt it does not observe the source bot. Review the returned digest; then collect a fresh independent quiescence receipt and explicitly apply:
+**If the migrator runs on a VPS**, run the command below on your computer before opening the page. Substitute your SSH username and server address. Keep the connection open while you use the browser.
 
 ```sh
-python3 tools/migration_cli.py apply --operation example --confirm-digest "$REVIEWED_DIGEST" --quiescence-file /private/quiescence.json
-python3 tools/migration_cli.py status --operation example
-# With the application stopped, switch its endpoint and collect endpoint.json.
-python3 tools/migration_cli.py resume --operation example --endpoint-change-file /private/endpoint.json
-# After that checkpoint, start the application and collect start.json.
-python3 tools/migration_cli.py resume --operation example --application-start-file /private/start.json
+ssh -N -L 8765:127.0.0.1:8765 user@your-server
 ```
 
-Endpoint/start receipts are collected after the relevant checkpoints, never pre-signed. For local-to-local also supply `--state-transfer-file` after confirmed close and stopped transfer. For changed inputs make a new plan; only untouched plans may be explicitly superseded. Status/export are offline saved-state operations; `status --refresh` is an explicit phase-aware network observation.
+**Manual start.** Save the [migrator](https://ichinya.github.io/tg-selfhost-botapi/assets/downloads/botapi-migrator.pyz) and the form's `helper.json` in a private directory. For the default endpoint you can also use the [example config](https://ichinya.github.io/tg-selfhost-botapi/assets/downloads/helper.example.json), saved as `helper.json`. From that directory run
 
-## Directions and actions
+```sh
+chmod 600 helper.json
+python3 botapi-migrator.pyz --config helper.json
+```
 
-| Direction | Required sequence |
+Reuse the same config and `state/` directory on the next start. If the form created a differently named config, the terminal shows its path on the `Config` line.
+
+## Prepare a plan
+
+If you run the target Bot API yourself, open another terminal on the Docker host in the config directory. Run `docker image ls --no-trunc` to list full local image IDs. Replace `sha256:…` below with the ID of the approved Bot API image for your platform. This command checks the running container and writes `deployment.json`. The result is valid for five minutes.
+
+```sh
+python3 botapi-migrator.pyz evidence --config helper.json --container tg_botapi --image-id 'sha256:…'
+```
+
+Choose the update method in the local interface and click **Plan**. The plan checks the target server’s readiness and shows the proposed settings. Your bot continues using its current endpoint.
+
+| How the application receives updates | Selection |
 | --- | --- |
-| cloud_to_local | target readiness; quiesce/snapshot; source deleteWebhook(false), logOut; target authorization/configuration; endpoint change; controlled start |
-| local_to_local | deleteWebhook(false), close; stopped bot-subtree transfer receipt; target authorization/configuration; endpoint/start |
-| local_to_cloud | queue limitation acknowledgement, cloud target and cooldown evidence; detach, then target after not-before |
-| webhook_only | same source/target; configuration/readback only; no detach/state transfer |
+| The application calls `getUpdates` | **Polling** |
+| Keep the current delivery method | **Preserve** and the current profile. For a polling bot select **Current delivery is polling** |
+| Telegram should send updates to the application | **Set webhook** and a profile with the receiver URL |
 
-Set `--direction` explicitly. local_to_cloud requires `--target-local-mode false --queue-limitation-ack`; cooldown must be independently verified. close/logOut can be refused by upstream timing rules. A per-bot state transfer is different from media mapping; do not copy shared binlogs into another active server. Preserve both safe file contracts described in [configuration](configuration.html).
+For a full webhook profile, supply `mode` (`full`), `url`, `secret_token`, `certificate_pem`, `ip_address`, `allowed_updates` and `max_connections` in JSON. Use `null` for an absent secret, certificate or pinned IP. Preserving the full profile requires independent confirmation of the original settings with `original_config_verified=true` and the plan's `profile_fingerprint`. **URL only** preserves just the address and requires explicit acknowledgement. Detaching the source webhook preserves pending updates by default.
 
-Actions are preserve, set and polling. Empty URL never selects polling. set requires a URL; polling configures target deleteWebhook and verifies empty URL. Drop defaults false; source delete always uses false. Explicit drop belongs only to target_configure and cannot be retried blindly after UNKNOWN. Full and URL-only profiles have different guarantees.
+<a id="private-inputs-and-authority"></a>
 
-The token-free probe checks the TLS response from the official API root. It accepts its redirect to the Telegram Bot documentation without following it. Local servers must return the Bot API JSON 404.
+## Apply the migration
 
-## Helper
+The example `helper.json` sets `trust_file` to `null`, which is sufficient for planning. Before **Apply**, set `trust_file` to the path of a private JSON file defining your trusted receipt providers and restart the migrator. A receipt is a signed record of an observed action. For the Compose collector options run `python3 botapi-migrator.pyz provider --help`.
 
-For the default target at `http://127.0.0.1:18080`, run the following in a new operator directory. The web form generates a config for custom endpoints and directions.
+1. Review the direction, profile and plan digest. Stop all application instances that consume or change updates for this bot and collect a quiescence receipt. Supply the receipt and reviewed digest, then click **Apply**.
+2. Follow the operation status. When moving between self-hosted servers, wait for a confirmed `close`, transfer this bot's state while the processes are stopped and supply a state-transfer receipt. When returning to the cloud, acknowledge the queue limitation and wait until sign-in is allowed.
+3. When prompted, point the stopped application at the new Bot API. Supply the endpoint-change receipt and click **Resume**. Start the application, collect its start receipt and click **Resume** again. Verify delivery by observing a test update at the application.
 
-```sh
-umask 077
-mkdir -p "$HOME/botapi-migration" && cd "$HOME/botapi-migration" &&
-  curl -fsSLO https://ichinya.github.io/tg-selfhost-botapi/assets/downloads/botapi-migrator.pyz &&
-  curl -fsSLo helper.json https://ichinya.github.io/tg-selfhost-botapi/assets/downloads/helper.example.json &&
-  chmod 600 helper.json &&
-  python3 botapi-migrator.pyz --config helper.json
-```
+For **webhook only**, select the same server at both ends. This operation changes how that server delivers updates.
 
-On subsequent starts, run only the last command. The terminal prints the loopback address and a command to read the one-time pairing code. Open the address, enter the code within five minutes, then enter the token locally. For a VPS, run `ssh -N -L 8765:127.0.0.1:8765 user@your-server` on your computer and open `http://127.0.0.1:8765`.
+<a id="failures-and-bounded-transport"></a>
 
-The sample keeps `state` and `deployment.json` beside the config. Retain the directory between runs. For a local target, refresh deployment evidence from another terminal on the Docker host before planning. Verify the container image ID against your approved release. The example uses `helper.json`; the helper prints the actual config path on startup.
+## If the migration stops
 
-```sh
-cd "$HOME/botapi-migration"
-python3 botapi-migrator.pyz evidence --config helper.json --container tg_botapi \
-  --image-id "$(docker inspect -f '{% raw %}{{.Image}}{% endraw %}' tg_botapi)"
-```
+Open **Status** for the same operation. For `WAITING`, wait until the indicated time. For `UNKNOWN`, independently verify the last action and submit the receipt for reconciliation. Repeating `logOut`, `close` or a queue drop can change the bot's state. Keep `state/` with its `binding.key` outside the checkout, Bot API storage and webroot. Use mode `0700` for the private directory and `0600` for private files.
 
-Deployment evidence expires after five minutes. The sample config with `trust_file: null` starts the UI and supports planning. To apply a migration, configure an independent receipt provider, set `trust_file` to its JSON path and restart the helper. Run `python3 botapi-migrator.pyz provider --help` for the Compose provider. The CLI examples in this guide are available in the bundle as `python3 botapi-migrator.pyz cli`. The checkout Bash adapter uses Bash 4+, curl, jq and GNU coreutils including mktemp, date, stat and chmod.
+For terminal use, expand **Получить команды миграции для терминала** (get terminal commands) in the public form. After planning, **Export** in the local interface gives you `status`, `apply` and `resume` commands for the same operation. Reuse its `MIGRATION_STATE_DIR` and runtime inputs. Run `python3 botapi-migrator.pyz cli --help` for the CLI reference.
 
-## Failures and bounded transport
-
-The canonical stdlib Client defaults to 5s connect, 10s read, 20s total with a bounded body. Redirects, proxy inheritance and automatic retries are disabled. Typed HTTP/API/retry metadata is saved without raw descriptions. A confirmed 429 yields WAITING/not_before (exit 3); ambiguous mutation results yield UNKNOWN/BLOCKED. Intent is durable before send. Resume never repeats uncertain logOut/close/drop based on time or empty webhook. Independent server/transport audit is required. Delivery uses a separate trusted receiver/consumer receipt after controlled start.
-
-Historical raw-curl diagnostics under logs/migration are unverified legacy inputs (intent.json, receipt.json, summary.json, transport-error.txt). They cannot be imported as successful engine state. They remain private and are excluded from Pages. Raw retention, if enabled for historical tools, needs a bounded private retention policy; generated Bash now only refers to canonical operations. Old MIGRATION_CONNECT_TIMEOUT/MIGRATION_REQUEST_DEADLINE settings (1..60 / 1..300) describe that retired raw-curl path, not current engine configuration.
-
-### Sealed export
-Export uses the existing operation, digest and `MIGRATION_STATE_DIR`; it never emits an independent curl protocol. Input changes require a new plan. Secrets belong in private runtime inputs; never copy tokens or certificate contents into an export. Legacy browser execution is replaced by the helper entry in this release.
-
-### Explicit full webhook input
-Choose preserve/set/polling explicitly. A full private profile has all fields: mode, url, secret_token, certificate_pem, ip_address, allowed_updates, max_connections. Use JSON null for intentionally absent secret/certificate/pinned IP; missing fields mean unknown and are rejected. Empty updates and an explicit connection limit are deliberate choices. Certificate contents are sent as multipart InputFile. URL-only is a limited scope.
-Full preserve additionally requires a fresh signed quiescence receipt from an independent configuration auditor with original_config_verified=true and the exact plan profile_fingerprint. Readback cannot prove the old secret. Without that audit, full preserve blocks before detach; use the existing trusted provider boundary. Configuration readback and actual secret/header delivery are separate results.
-
-### Recovery authority
-Keep the private journal outside state/media/webroot. The canonical engine reserves a per-bot operation before bot-bearing observations, records intent before mutation and preserves UNKNOWN after ambiguous transport. Resume never repeats unknown logOut/close/drop. Independent audit evidence is required; elapsed time or empty webhook is insufficient. Target authorization waits for confirmed detach and, for local-to-local, a verified stopped bot-subtree transfer. Readiness, migration, configuration and delivery remain separate outcomes. Private evidence reads reject special files and concurrent replacement.
-
-### Bash entry and legacy recovery
-Use the complete reviewed checkout with Python 3.11+ on Linux/WSL. `bash migrate_off_to_self.sh plan|apply|status|resume|reconcile|export` delegates to tools/migration_cli.py. Explicit `--operation`, MIGRATION_STATE_DIR and action are required; old SELF_BOT_URL/TELEGRAM_BOT_URL and WEBHOOK_URL/WEB_HOOK aliases are read as data. Ambiguous positional tokens are rejected before network use. A separately downloaded shell fails before doing work if runtime dependencies are missing.
-
-For optional monitoring, create `.observability/migration` in the checkout as an operator-owned 0755 directory and set `MIGRATION_STATUS_DIR` to its absolute path and `MIGRATION_STATUS_ALIAS` to a public alias. The CLI atomically publishes a sanitized projection of the current operation's saved journal. Only confirmed migration state permits polling; a plan or unknown state does not. Publication failures are reported on stderr and do not change the migration exit code. The file represents one operation, so use a separate checkout and monitoring directory for each independently managed operation.
-Old wp_migration_main journals are historical, unverified input. Stop application writers, inspect the last confirmed effect independently and reconcile manually before planning; do not rerun logOut to discover what happened.
-
-### Published migrator URL
-
-The page at `tg_selfhost_botapi_migrator.html` generates setup commands and `helper.json` in the browser. Enter the token, webhook details and receipts in the local helper. After planning, use Export to get commands for that operation.
-
-### Bounded Compose checkpoints
-`python3 tools/migration_compose_provider.py --config /private/provider.json --state-dir /private/migration-state --operation example --kind quiescence` reads only explicitly allowlisted full container IDs. Private config selects provider/key_hex, fixture, project, containers (service/image IDs), application, endpoint, endpoint_variable and target_fingerprint. Provision the same independent key in TrustedReceipts for permitted kinds. Collect each receipt at its actual phase; do not pre-sign a whole migration. Endpoint change requires a stopped application with matching effective environment; controlled start checks generation time against target verification and endpoint change.
-The allowlist must include every writer. The collector cannot discover unknown external writers, attest an old secret, prove lost logOut/close, move state or certify delivery. Those boundaries remain BLOCKED without their independent auditors. Never mount the Docker socket into the browser, gateway or helper.
-
-### Final acceptance status
-For the deployed release, the native runner tests and image identities are linked in [the release record](https://github.com/ichinya/tg-selfhost-botapi/blob/main/image-release.lock.json). Keep per-operation evidence for the actual bot and VPS separately.
-
-Historical diagnostic labels CONFIRMED_REJECTION and NOT_SENT describe the retired raw-curl projection. The canonical engine keeps typed failed/waiting/unknown outcomes. getWebhookInfo can verify observable profile fields but cannot retrieve secret_token.
+[Commands for each checkpoint and the trust file format](reference.md#migration-from-the-terminal).
