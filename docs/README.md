@@ -8,14 +8,9 @@ translation: /docs/ru/
 
 | English | Русский |
 | --- | --- |
-| [Install with two files](en/getting-started.md) | [Установка из двух файлов](ru/getting-started.md) |
-| [Update the installation](en/maintenance.md#two-file-installation) | [Обновление установки](ru/maintenance.md#установка-из-двух-файлов) |
-| [All guides](en/README.md) | [Все инструкции](ru/README.md) |
+| [Install and check the server](en/getting-started.md) | [Запустить и проверить сервер](ru/getting-started.md) |
+| [Migrate a bot](en/migration.md) | [Перенести бота](ru/migration.md) |
+| [Update or restore the server](en/maintenance.md) | [Обновить или восстановить сервер](ru/maintenance.md) |
+| [Configure storage and networking](en/configuration.md) | [Настроить хранилище и сеть](ru/configuration.md) |
 
-[Migration tool / Мигратор](../tg_selfhost_botapi_migrator.html)
-
-The public URL explains the loopback helper setup. Execution uses one sealed
-plan and shared private journal across CLI, Bash and UI.
-
-Публичный URL объясняет запуск loopback helper. CLI, Bash и UI используют
-общий неизменяемый план и приватный журнал.
+[Migration form / Форма миграции](https://ichinya.github.io/tg-selfhost-botapi/tg_selfhost_botapi_migrator.html)

@@ -30,18 +30,24 @@ class DiagnosticPublicationTest(unittest.TestCase):
                 migration = (ROOT / 'docs' / language / 'migration.md').read_text(encoding='utf-8')
                 configuration = (ROOT / 'docs' / language / 'configuration.md').read_text(encoding='utf-8')
                 maintenance = (ROOT / 'docs' / language / 'maintenance.md').read_text(encoding='utf-8')
-                for text in (migration, configuration):
-                    for setting in ('MIGRATION_CONNECT_TIMEOUT', 'MIGRATION_REQUEST_DEADLINE', '1..60', '1..300'):
-                        self.assertIn(setting, text)
-                for field in ('CONFIRMED_REJECTION', 'UNKNOWN', 'NOT_SENT', 'exit 3', 'logs/migration',
-                              'intent.json', 'receipt.json', 'summary.json', 'transport-error.txt',
-                              'getWebhookInfo', '0700', '0600', 'raw-curl', 'generated Bash'):
+                reference = (ROOT / 'docs' / language / 'reference.md').read_text(encoding='utf-8')
+                for setting in ('MIGRATION_CONNECT_TIMEOUT', 'MIGRATION_REQUEST_DEADLINE', '1..60', '1..300'):
+                    self.assertIn(setting, reference)
+                    self.assertNotIn(setting, configuration)
+                    self.assertNotIn(setting, migration)
+                for field in ('CONFIRMED_REJECTION', 'NOT_SENT', 'logs/migration', 'intent.json',
+                              'receipt.json', 'summary.json', 'transport-error.txt', 'raw-curl'):
+                    self.assertIn(field, maintenance)
+                for field in ('getWebhookInfo', 'exit 3'):
+                    self.assertIn(field, reference)
+                for field in ('UNKNOWN', '0700', '0600', 'binding.key', 'deployment.json', 'trust_file',
+                              'chmod 600 helper.json', 'python3 botapi-migrator.pyz --config helper.json',
+                              'ssh -N -L 8765:127.0.0.1:8765'):
                     self.assertIn(field, migration)
-                for field in ('logs/migration', '0700', '0600', 'raw', 'schema', 'lock'):
-                    self.assertIn(field.lower(), maintenance.lower())
-                for tool in ('mktemp', 'date', 'stat', 'chmod'):
-                    self.assertIn(tool, migration)
-                self.assertIn('../../tg_selfhost_botapi_migrator.html', migration)
+                for name in ('botapi-migrator.pyz', 'helper.example.json'):
+                    url_path = 'assets/downloads/' + name
+                    self.assertIn('https://ichinya.github.io/tg-selfhost-botapi/' + url_path, migration)
+                    self.assertTrue((ROOT / url_path).is_file())
 
     def test_docs_workflow_checks_fresh_build_with_synthetic_sentinel(self):
         workflow = (ROOT / '.github/workflows/docs.yml').read_text(encoding='utf-8')

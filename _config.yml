@@ -63,6 +63,8 @@ navigation:
       url: /docs/en/migration.html
     - title: Maintenance
       url: /docs/en/maintenance.html
+    - title: Technical reference
+      url: /docs/en/reference.html
   ru:
     - title: Обзор
       url: /docs/ru/
@@ -74,3 +76,5 @@ navigation:
       url: /docs/ru/migration.html
     - title: Обслуживание
       url: /docs/ru/maintenance.html
+    - title: Справочник
+      url: /docs/ru/reference.html

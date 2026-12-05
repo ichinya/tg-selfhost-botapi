@@ -1,51 +1,29 @@
 # TG Selfhost Bot API
 
-Self-hosted Telegram Bot API in Docker, built directly from the official
-[tdlib server](https://github.com/tdlib/telegram-bot-api).
-Includes a webhook User-Agent patch and migration tools.
+Run the [official Telegram Bot API server](https://github.com/tdlib/telegram-bot-api) in Docker. The published image supports AMD64 and ARM64 and sends outgoing webhooks with `User-Agent: WebhookDelivery/1.0`.
 
-[English docs](docs/en/README.md) · [Документация на русском](docs/ru/README.md) ·
-[Documentation website](https://ichinya.github.io/tg-selfhost-botapi/) ·
-[Migration tool](https://ichinya.github.io/tg-selfhost-botapi/tg_selfhost_botapi_migrator.html)
+[Русская документация](docs/ru/README.md) · [English documentation](docs/en/README.md)
 
-## Quick start
+## Start a server
 
-With Docker Compose 2.23.1 or later, start in an empty directory and download two files.
+You need Docker Compose 2.23.1 or later and two files in a new private directory.
 
-- Save the [standalone Compose file](https://raw.githubusercontent.com/ichinya/tg-selfhost-botapi/main/install/docker-compose.yml) as `docker-compose.yml`. It includes the Nginx configuration.
-- Save the [settings template](https://raw.githubusercontent.com/ichinya/tg-selfhost-botapi/main/.env.example) as `.env`.
+| Save as | Download |
+| --- | --- |
+| `docker-compose.yml` | [Standalone Compose file with Nginx](https://raw.githubusercontent.com/ichinya/tg-selfhost-botapi/main/install/docker-compose.yml) |
+| `.env` | [Settings template](https://raw.githubusercontent.com/ichinya/tg-selfhost-botapi/main/.env.example) |
 
-Open `.env` and enter your Telegram application's `API_ID` and `API_HASH` from [my.telegram.org](https://my.telegram.org). Save the file, then start the published image.
+Set `API_ID` and `API_HASH` in `.env` using your application credentials from [my.telegram.org](https://my.telegram.org). In the same directory run
 
 ```sh
 docker compose up -d
 docker compose ps
 ```
 
-When `botapi` is healthy and `gateway` is up, the API is ready at `http://127.0.0.1:18080`. [Full installation guide](docs/en/getting-started.md) · [Инструкция на русском](docs/ru/getting-started.md).
+When `botapi` is healthy and `gateway` is up, the API is available at `http://127.0.0.1:18080` on this host. Compose keeps bot state in `./data/`. [Installation guide](docs/en/getting-started.md) · [Установка](docs/ru/getting-started.md)
 
-- Official server source; independent Docker entrypoint.
-- `User-Agent: WebhookDelivery/1.0` on outgoing webhooks.
-- Checked image builds and nightly upstream checks.
-- One Python migration executor with a Bash adapter and local helper UI.
+## Move an existing bot
 
-The API gateway binds to localhost and rejects the old `/file` interface with 404.
-For downloads use explicit split storage with a scoped reader or the per-bot
-authenticated handler: [English](docs/en/configuration.md#files-in-local-mode) ·
-[Русский](docs/ru/configuration.md#файлы-в-local-mode).
+Choose the source, destination and update method in the form. It generates `helper.json` and a command to download and start the standalone migrator. Enter the bot token in the local interface. [Open the migration form](https://ichinya.github.io/tg-selfhost-botapi/tg_selfhost_botapi_migrator.html) · [Migration guide](docs/en/migration.md) · [Инструкция по переносу](docs/ru/migration.md)
 
-[Contributing](CONTRIBUTING.md) · [Issues](https://github.com/ichinya/tg-selfhost-botapi/issues)
-
-See the [runtime identity contract](docs/en/configuration.md#addresses-and-storage) for non-root deployments.
-File secrets: [EN](docs/en/configuration.md#docker-compose-file-secrets) · [RU](docs/ru/configuration.md#файловые-секреты-docker-compose).
-
-## Repository layout
-
-| Path | Used for |
-| --- | --- |
-| `install/docker-compose.yml` | Standalone server installation. Compose reads `.env` alongside it and creates `./data/` on first start. |
-| Root `docker-compose.yml` | Running from a Git checkout with the configuration in `nginx/`. |
-| `compose/` | Optional Compose files for local builds, storage, secrets, downloads and monitoring. |
-| `tools/` | Migration, diagnostics and maintenance commands run from the checkout. |
-
-To update an existing server, follow the instructions for its installation method. [English](docs/en/maintenance.md#update-an-installation) · [Русский](docs/ru/maintenance.md#обновление-установки)
+For a running server, follow the [update and backup guide](docs/en/maintenance.md#update-an-installation) or [инструкцию по обновлению](docs/ru/maintenance.md#обновление-установки).

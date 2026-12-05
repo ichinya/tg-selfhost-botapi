@@ -14,9 +14,9 @@ def published_blocks(language):
 class ContractTests(unittest.TestCase):
     def test_both_locales_document_explicit_plan_and_status(self):
         for language in ('en', 'ru'):
-            text = (ROOT / 'docs' / language / 'migration.md').read_text(encoding='utf-8')
+            text = (ROOT / 'docs' / language / 'reference.md').read_text(encoding='utf-8')
             for command in ('plan', 'status', 'apply', 'resume', 'export'):
-                self.assertIn('migration_cli.py ' + command, text)
+                self.assertIn('python3 botapi-migrator.pyz cli ' + command, text)
 
     def test_external_internal_and_entrypoint_ports_agree(self):
         compose = (ROOT / 'docker-compose.yml').read_text(encoding='utf-8')
@@ -37,7 +37,7 @@ class ContractTests(unittest.TestCase):
         self.assertIn("connect-src 'none'", html)
         for language in ('en', 'ru'):
             doc = (ROOT / 'docs' / language / 'migration.md').read_text(encoding='utf-8')
-            self.assertIn('../../tg_selfhost_botapi_migrator.html', doc)
+            self.assertIn('https://ichinya.github.io/tg-selfhost-botapi/tg_selfhost_botapi_migrator.html', doc)
 
 
 if __name__ == '__main__':
